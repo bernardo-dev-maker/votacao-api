@@ -1,0 +1,27 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Repositories\Services\**" />
+    <EmbeddedResource Remove="Repositories\Services\**" />
+    <None Remove="Repositories\Services\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dapper" Version="2.1.79" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="7.0.3" />
+	<PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="9.0.0" />
+	  
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\VotingSystem.Application\VotingSystem.Application.csproj" />
+    <ProjectReference Include="..\VotingSystem.Domain\VotingSystem.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

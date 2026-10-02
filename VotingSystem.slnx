@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="VotingSystem.Api/VotingSystem.Api.csproj" />
+  <Project Path="VotingSystem.Application/VotingSystem.Application.csproj" />
+  <Project Path="VotingSystem.Domain/VotingSystem.Domain.csproj" />
+  <Project Path="VotingSystem.Infraestructure/VotingSystem.Infraestructure.csproj" />
+</Solution>

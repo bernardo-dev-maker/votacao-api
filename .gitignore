@@ -1,0 +1,56 @@
+# ============================================
+# Build (compilado)
+# ============================================
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+build/
+bld/
+[Oo]ut/
+
+# ============================================
+# Visual Studio
+# ============================================
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.userprefs
+
+# ============================================
+# ReSharper / Rider
+# ============================================
+_ReSharper*/
+*.[Rr]e[Ss]harper
+*.DotSettings.user
+.idea/
+
+# ============================================
+# NuGet
+# ============================================
+*.nupkg
+*.snupkg
+packages/
+!packages/build/
+*.nuget.props
+*.nuget.targets
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# ============================================
+# Configurações locais
+# ============================================
+appsettings.Development.json
+appsettings.Local.json
+.env
+
+# ============================================
+# Sistema operacional
+# ============================================
+.DS_Store
+Thumbs.db
