@@ -19,5 +19,8 @@ namespace VotingSystem.Application.Interfaces
         );
 
         Task<IEnumerable<TokenListItem>> GetTokensTodayAsync(Guid createdByUserId);
+
+        // Busca tokens por token, email ou nome (do caixa ou do eleitor)
+        Task<IEnumerable<TokenAuditItemDto>> SearchTokensAsync(string query);
     }
 }

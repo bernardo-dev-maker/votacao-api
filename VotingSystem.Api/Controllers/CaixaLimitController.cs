@@ -66,4 +66,20 @@ public class CaixaLimitController : ControllerBase
             saldoDisponivel
         });
     }
+
+
+    // GET: api/controller/limites - Lista os limites de todos os caixas ativos
+    // Exemplo: GET /api/controller/limites                   → hoje
+    // Exemplo: GET /api/controller/limites?date=2026-10-03   → dia específico
+    [HttpGet("limites")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> GetAllLimits([FromQuery] DateTime? date)
+    {
+        // Se não veio data, usa hoje (hora local do servidor)
+        var dia = date?.Date ?? System.DateTime.Now.Date;
+
+        var limites = await _limitRepository.GetAllLimitsAsync(dia);
+        return Ok(limites);
+    }
+
 }

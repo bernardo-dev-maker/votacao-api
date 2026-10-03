@@ -1,10 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Security.Claims;
 using System.Text;
 using Dapper;
 using Microsoft.Data.SqlClient;
-using System.Security.Claims;
+using VotingSystem.Application.DTOs;
 namespace VotingSystem.Infraestructure.Repositories;
 
 public class CaixaLimitRepository
@@ -78,4 +79,40 @@ public class CaixaLimitRepository
             LimitDate = limitDate
         });
     }
+
+
+
+    // Lista os limites de todos os caixas ativos para um dia específico
+    public async Task<IEnumerable<CaixaLimitListItemDto>> GetAllLimitsAsync(DateTime date)
+    {
+        const string sql = @"
+            SELECT
+                u.Id AS UserId,
+                u.Name,
+                u.Email,
+                ISNULL(cl.MaxVotesAllowed, 0) AS LimiteHoje,
+                ISNULL(vt.TotalEmitido, 0) AS EmitidosHoje,
+                CASE
+                    WHEN ISNULL(cl.MaxVotesAllowed, 0) - ISNULL(vt.TotalEmitido, 0) < 0 THEN 0
+                    ELSE ISNULL(cl.MaxVotesAllowed, 0) - ISNULL(vt.TotalEmitido, 0)
+                END AS SaldoDisponivel
+            FROM Users u WITH (NOLOCK)
+            LEFT JOIN CaixaLimits cl WITH (NOLOCK)
+                ON cl.UserId = u.Id 
+                AND CAST(cl.LimitDate AS DATE) = CAST(@Date AS DATE)
+            LEFT JOIN (
+                SELECT 
+                    CreatedByUserId,
+                    SUM(Quantity) AS TotalEmitido
+                FROM VotingTokens WITH (NOLOCK)
+                WHERE CAST(CreatedAt AS DATE) = CAST(@Date AS DATE)
+                GROUP BY CreatedByUserId
+            ) vt ON vt.CreatedByUserId = u.Id
+            WHERE u.Role = 'Caixa' AND u.IsActive = 1
+            ORDER BY u.Name;";
+
+        using var connection = new SqlConnection(_connectionString);
+        return await connection.QueryAsync<CaixaLimitListItemDto>(sql, new { Date = date.Date });
+    }
 }
+

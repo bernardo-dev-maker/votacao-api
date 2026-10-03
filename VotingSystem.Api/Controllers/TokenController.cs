@@ -75,4 +75,27 @@ public class TokenController : ControllerBase
         return Ok(tokens);
     }
 
+
+
+    // GET: api/Token/buscar?q=termo
+    // Busca tokens por: token, email ou nome (do caixa ou do eleitor)
+    // Só admin pode usar.
+    // Exemplo: /api/Token/buscar?q=LR-3FCD4E39
+    // Exemplo: /api/Token/buscar?q=bernardo@gmail.com
+    [HttpGet("buscar")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Buscar([FromQuery] string q)
+    {
+        // Se não veio termo de busca, retorna erro claro
+        if (string.IsNullOrWhiteSpace(q))
+        {
+            return BadRequest(new { message = "Informe um termo de busca." });
+        }
+
+        // Busca no repositório
+        var results = await _tokenRepository.SearchTokensAsync(q.Trim());
+        return Ok(results);
+    }
+
 }
+

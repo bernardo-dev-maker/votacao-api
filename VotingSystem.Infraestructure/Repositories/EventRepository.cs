@@ -147,5 +147,41 @@ namespace VotingSystem.Infraestructure.Repositories
             using var connection = new SqlConnection(_connectionString);
             return await connection.QueryAsync<FinishedEventDto>(sql);
         }
+
+
+
+
+        // Lista todos os eventos, com filtro opcional por status
+        public async Task<IEnumerable<EventListItemDto>> GetAllEventsAsync(string? status)
+        {
+            const string sql = @"
+                SELECT 
+                    e.Id,
+                    e.Name,
+                    e.Description,
+                    e.Status,
+                    e.CreatedAt,
+                    e.FinishedAt,
+                    ISNULL((
+                        SELECT COUNT(*) 
+                        FROM Gladiators gl 
+                        WHERE gl.EventId = e.Id
+                    ), 0) AS TotalGladiators,
+                    ISNULL((
+                        SELECT SUM(vt.Quantity) 
+                        FROM VotingTokens vt 
+                        WHERE vt.EventId = e.Id AND vt.Status = 'USED'
+                    ), 0) AS TotalVotes,
+                    g.StageName AS WinnerStageName
+                FROM Eventos e WITH (NOLOCK)
+                LEFT JOIN Gladiators g ON g.Id = e.WinnerGladiatorId
+                WHERE (@Status IS NULL OR e.Status = @Status)
+                ORDER BY e.CreatedAt DESC;";
+
+            using var connection = new SqlConnection(_connectionString);
+            return await connection.QueryAsync<EventListItemDto>(sql, new { Status = status });
+        }
+
+
     }
 }

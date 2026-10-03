@@ -18,5 +18,9 @@ namespace VotingSystem.Application.Interfaces
 
         // Consulta o evento finalizado
         Task<IEnumerable<FinishedEventDto>> GetFinishedEventsAsync();
+
+
+        // Lista todos os eventos, com filtro opcional por status
+        Task<IEnumerable<EventListItemDto>> GetAllEventsAsync(string? status);
     }
 }

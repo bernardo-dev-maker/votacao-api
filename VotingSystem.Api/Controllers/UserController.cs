@@ -101,4 +101,19 @@ public class UserController : ControllerBase
 
         return Ok(new { message = "Acesso do usuário reativado com sucesso." });
     }
+
+
+
+    // GET: api/User - Lista todos os usuários (com filtro opcional por role)
+    // Exemplo: GET /api/User                → todos
+    // Exemplo: GET /api/User?role=Caixa     → só caixas
+    // Exemplo: GET /api/User?role=Admin     → só admins
+    [HttpGet]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> GetAll([FromQuery] string? role)
+    {
+        var users = await _userRepository.GetAllUsersAsync(role);
+        return Ok(users);
+    }
 }
+

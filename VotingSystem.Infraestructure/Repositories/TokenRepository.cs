@@ -75,4 +75,53 @@ public class TokenRepository : ITokenRepository
             createdByUserId = createdByUserId
         });
     }
+
+
+    // Busca tokens por token, email ou nome (do caixa ou do eleitor)
+    // Retorna a cadeia de custódia completa pra auditoria
+    public async Task<IEnumerable<TokenAuditItemDto>> SearchTokensAsync(string query)
+    {
+        using IDbConnection db = new SqlConnection(ConnectionString);
+
+        const string sql = @"
+            SELECT TOP 50
+                vt.Id,
+                vt.PublicTokenPlain AS Token,
+                vt.Status,
+                vt.Quantity,
+                vt.TotalPrice,
+                vt.CreatedAt,
+                vt.ExpiresAt,
+
+                caixa.Name AS CreatedByName,
+                caixa.Email AS CreatedByEmail,
+
+                vt.UsedAt,
+                eleitor.Name AS UsedByName,
+                eleitor.Email AS UsedByEmail,
+
+                vt.VotedGladiatorId AS VotedForId,
+                gladiador.Name AS VotedForName,
+                gladiador.StageName AS VotedForStageName
+            FROM VotingTokens vt WITH (NOLOCK)
+            LEFT JOIN Users caixa WITH (NOLOCK)
+                ON caixa.Id = vt.CreatedByUserId
+            LEFT JOIN Users eleitor WITH (NOLOCK)
+                ON eleitor.Id = vt.UsedByVoterId
+            LEFT JOIN Gladiators gladiador WITH (NOLOCK)
+                ON gladiador.Id = vt.VotedGladiatorId
+            WHERE 
+                vt.PublicTokenPlain LIKE @Busca
+                OR caixa.Email LIKE @Busca
+                OR eleitor.Email LIKE @Busca
+                OR caixa.Name LIKE @Busca
+                OR eleitor.Name LIKE @Busca
+            ORDER BY vt.CreatedAt DESC;";
+
+        return await db.QueryAsync<TokenAuditItemDto>(sql, new
+        {
+            Busca = $"%{query}%"
+        });
+    }
 }
+

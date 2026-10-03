@@ -170,5 +170,23 @@ public class UserRepository : IUserRepository
     }
 
 
+    // Lista todos os usuários, com filtro opcional por role
+    public async Task<IEnumerable<UserListItemDto>> GetAllUsersAsync(string? role)
+    {
+        const string sql = @"
+            SELECT
+                Id,
+                Name,
+                Email,
+                Role,
+                IsActive,
+                CreatedAt
+            FROM Users WITH (NOLOCK)
+            WHERE (@Role IS NULL OR Role = @Role)
+            ORDER BY CreatedAt DESC;";
 
+        using var connection = new SqlConnection(_connectionString);
+        return await connection.QueryAsync<UserListItemDto>(sql, new { Role = role });
+    }
 }
+

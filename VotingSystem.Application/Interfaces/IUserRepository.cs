@@ -25,4 +25,7 @@ public interface IUserRepository
     // Valida o token e atualiza a senha (Hash) do usuário no banco
     Task<bool> ResetPasswordAsync(string email, string token, string newPasswordHash);
 
+
+    // Lista todos os usuários, com filtro opcional por role
+    Task<IEnumerable<UserListItemDto>> GetAllUsersAsync(string? role);
 }

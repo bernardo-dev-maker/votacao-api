@@ -78,4 +78,17 @@ public class EventsController : ControllerBase
         var events = await _eventRepository.GetFinishedEventsAsync();
         return Ok(events);
     }
+
+
+
+    // GET: api/Events - Lista todos os eventos (com filtro opcional por status)
+    // Exemplo: GET /api/Events            → todos
+    // Exemplo: GET /api/Events?status=ACTIVE → só ativos
+    [HttpGet]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetAll([FromQuery] string? status)
+    {
+        var events = await _eventRepository.GetAllEventsAsync(status);
+        return Ok(events);
+    }
 }

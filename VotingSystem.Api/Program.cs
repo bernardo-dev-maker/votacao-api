@@ -94,7 +94,8 @@ builder.Services.AddCors(options =>
     {
         policy.WithOrigins(
             "http://localhost:5173",  // eleitor
-            "http://localhost:5174" // caixa
+            "http://localhost:5174", // caixa
+            "http://localhost:5175"    // urna
             )
               .AllowAnyHeader()
               .AllowAnyMethod();
