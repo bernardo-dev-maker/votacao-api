@@ -41,6 +41,7 @@ namespace VotingSystem.Api.Controllers
         /// Permite ao Administrador definir um novo valor unitário para o voto
         /// </summary>
         [HttpPut("pricing")]
+        [Authorize(Roles = "Admin, Plataforma")]
         public async Task<IActionResult> UpdatePricing([FromBody] UpdatePricingRequest request, [FromQuery] Guid adminUser)
         {
             if (request.UnitPricePerVote <= 0)
@@ -92,7 +93,7 @@ namespace VotingSystem.Api.Controllers
         /// Se nenhum período vier, assume o mês atual.
       
         [HttpGet("report")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "Admin, Plataforma")]
         public async Task<IActionResult> GetReport(
             [FromQuery] string? period,
             [FromQuery] DateTime? date,
@@ -172,7 +173,7 @@ namespace VotingSystem.Api.Controllers
         /// Se não informar ano/mês, assume o mês atual.
         /// Retorna também o histórico dos últimos meses registrados.
        
-        [HttpGet("commission")]
+        /*[HttpGet("commission")]
         [Authorize(Roles = "Admin, Plataforma")]
         public async Task<IActionResult> GetCommission(
             [FromQuery] int? year,
@@ -194,7 +195,7 @@ namespace VotingSystem.Api.Controllers
 
             var report = await _financeRepository.GetCommissionReportAsync(ano, mes);
             return Ok(report);
-        }
+        }*/
 
         /// Atualiza a % da comissão da plataforma.
         /// Restrito ao role "Plataforma" (dono do sistema).
@@ -223,9 +224,10 @@ namespace VotingSystem.Api.Controllers
                 percentual = novoPercentual
             });
         }
+       
 
 
-        /// <summary>
+        /*/// <summary>
         /// Marca um mês específico como pago.
         /// Restrito ao role "Plataforma" (dono do sistema).
         /// Não permite desmarcar — uma vez pago, é pago.
@@ -262,8 +264,109 @@ namespace VotingSystem.Api.Controllers
                 ano = request.Ano,
                 mes = request.Mes
             });
+        }*/
+
+
+
+        // ============================================================
+        // NOVO MODELO: COMISSÃO POR CICLO ROLANTE
+        // ============================================================
+
+        /// <summary>
+        /// Acumulados gerais (bruto / plataforma / liga).
+        /// Sempre visível pra Admin e Plataforma.
+        /// </summary>
+        [HttpGet("comissao/acumulados")]
+        [Authorize(Roles = "Admin, Plataforma")]
+        public async Task<IActionResult> GetComissaoAcumulados()
+        {
+            var resultado = await _financeRepository.GetComissaoAcumuladosAsync();
+            return Ok(resultado);
         }
-    
+
+        /// <summary>
+        /// Ciclo atual (desde a última data paga até agora).
+        /// </summary>
+        [HttpGet("comissao/ciclo-atual")]
+        [Authorize(Roles = "Admin, Plataforma")]
+        public async Task<IActionResult> GetCicloAtual()
+        {
+            var ciclo = await _financeRepository.GetCicloAtualAsync();
+            return Ok(ciclo);
+        }
+
+        /// <summary>
+        /// Simula o ciclo como se fosse fechado em uma data específica.
+        /// Não altera nada no banco — só calcula.
+        /// </summary>
+        [HttpGet("comissao/simular")]
+        [Authorize(Roles = "Admin, Plataforma")]
+        public async Task<IActionResult> SimularCiclo([FromQuery] DateTime ate)
+        {
+            if (ate.Date > DateTime.Now.Date)
+            {
+                return BadRequest(new { message = "A data de simulação não pode ser no futuro." });
+            }
+
+            var ciclo = await _financeRepository.GetCicloAteAsync(ate);
+            return Ok(ciclo);
+        }
+
+        /// <summary>
+        /// Histórico dos últimos N ciclos fechados.
+        /// </summary>
+        [HttpGet("comissao/historico")]
+        [Authorize(Roles = "Admin, Plataforma")]
+        public async Task<IActionResult> GetHistoricoCiclos([FromQuery] int limit = 12)
+        {
+            if (limit < 1) limit = 1;
+            if (limit > 50) limit = 50;
+
+            var historico = await _financeRepository.GetHistoricoCiclosAsync(limit);
+            return Ok(historico);
+        }
+
+        /// <summary>
+        /// Fecha o ciclo atual e inicia um novo.
+        /// Restrito ao role "Plataforma".
+        /// </summary>
+        [HttpPost("comissao/fechar-ciclo")]
+        [Authorize(Roles = "Plataforma")]
+        public async Task<IActionResult> FecharCiclo([FromBody] FecharCicloRequestDto request)
+        {
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userIdClaim) || !Guid.TryParse(userIdClaim, out var userId))
+            {
+                return Unauthorized(new { message = "Token inválido." });
+            }
+
+            var dataCorte = request.DataCorte ?? DateTime.Now.Date;
+
+            if (dataCorte.Date > DateTime.Now.Date)
+            {
+                return BadRequest(new { message = "A data de corte não pode ser no futuro." });
+            }
+
+            try
+            {
+                var resultado = await _financeRepository.FecharCicloAsync(dataCorte, userId);
+
+                return Ok(new
+                {
+                    message = "Ciclo fechado com sucesso!",
+                    ciclo = resultado
+                });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { message = "Erro ao fechar ciclo: " + ex.Message });
+            }
+        }
+
 
     }
 }

@@ -21,6 +21,7 @@ public class CaixaLimitController : ControllerBase
     }
 
     [HttpPost("DefinirLimite")]
+    [Authorize(Roles = "Admin, Plataforma")]
     public async Task<IActionResult> SetLimit([FromBody] SetCaixaLimitRequest request)
     {
         await _limitRepository.UpsertLimitAsync(
@@ -34,6 +35,7 @@ public class CaixaLimitController : ControllerBase
     }
 
     [HttpGet("meu-saldo")]
+    [Authorize(Roles = "Admin, Plataforma, Caixa")]
     public async Task<IActionResult> GetMeuSaldo()
     {
         // 1. Pega o userId do token JWT (nameid)
@@ -72,7 +74,7 @@ public class CaixaLimitController : ControllerBase
     // Exemplo: GET /api/controller/limites                   → hoje
     // Exemplo: GET /api/controller/limites?date=2026-10-03   → dia específico
     [HttpGet("limites")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin, Plataforma")]
     public async Task<IActionResult> GetAllLimits([FromQuery] DateTime? date)
     {
         // Se não veio data, usa hoje (hora local do servidor)

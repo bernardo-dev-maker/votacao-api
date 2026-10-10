@@ -19,5 +19,7 @@ namespace VotingSystem.Application.DTOs
 
         // Vencedor (se encerrado)
         public string? WinnerStageName { get; set; }
+
+        public int TotalVoters { get; set; }
     }
 }

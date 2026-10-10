@@ -20,7 +20,7 @@ public class UserController : ControllerBase
 
     // 1. Cadastra um novo usuário (Admin ou Caixa)
     [HttpPost]
-    //[Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin, Plataforma")]
     public async Task<IActionResult> Create([FromBody] CreateUserDto dto)
     {
         // Verifica se o e-mail informado já está cadastrado no banco
@@ -72,7 +72,7 @@ public class UserController : ControllerBase
 
     // 2. Inativa o acesso de um caixa/operador
     [HttpPut("{id:guid}/inactivate")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin, Plataforma")]
     public async Task<IActionResult> Inactivate(Guid id)
     {
         // Executa o soft delete (IsActive = 0) na tabela Users
@@ -88,7 +88,7 @@ public class UserController : ControllerBase
 
     // Reativa o acesso de um Caixa/operador
     [HttpPut("{id:guid}/active")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin, Plataforma")]
     public async Task<IActionResult> Activate(Guid id)
     {
         // Executa a reativação (IsActive = 1) na tabela Users
@@ -109,7 +109,7 @@ public class UserController : ControllerBase
     // Exemplo: GET /api/User?role=Caixa     → só caixas
     // Exemplo: GET /api/User?role=Admin     → só admins
     [HttpGet]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin, Plataforma")]
     public async Task<IActionResult> GetAll([FromQuery] string? role)
     {
         var users = await _userRepository.GetAllUsersAsync(role);

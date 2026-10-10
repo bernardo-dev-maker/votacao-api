@@ -171,7 +171,13 @@ namespace VotingSystem.Infraestructure.Repositories
                         SELECT SUM(vt.Quantity) 
                         FROM VotingTokens vt 
                         WHERE vt.EventId = e.Id AND vt.Status = 'USED'
-                    ), 0) AS TotalVotes,
+                    ), 0) AS TotalVoters,
+                    ISNULL((
+                        SELECT COUNT(DISTINCT v.VoterId)
+                        FROM Votes v WITH (NOLOCK)
+                        WHERE v.EventId = e.Id
+                          AND v.VoterId IS NOT NULL
+                     ), 0) AS TotalVoters,   
                     g.StageName AS WinnerStageName
                 FROM Eventos e WITH (NOLOCK)
                 LEFT JOIN Gladiators g ON g.Id = e.WinnerGladiatorId
@@ -182,6 +188,69 @@ namespace VotingSystem.Infraestructure.Repositories
             return await connection.QueryAsync<EventListItemDto>(sql, new { Status = status });
         }
 
+
+        // Deleta um evento apenas se estiver em DRAFT.
+        // Remove em cascata: votos (se houver) → gladiadores → evento.
+        // Tudo numa transação: ou apaga tudo, ou não apaga nada.
+        public async Task<DeleteEventResult> DeleteAsync(Guid id)
+        {
+            using var connection = new SqlConnection(_connectionString);
+            await connection.OpenAsync();
+
+            // Inicia transação explícita pra garantir atomicidade
+            using var transaction = connection.BeginTransaction();
+
+            try
+            {
+                // ─── Passo 1: verifica o status do evento ───
+                const string checkSql = @"
+            SELECT Status
+            FROM Eventos WITH (NOLOCK)
+            WHERE Id = @Id;";
+
+                var status = await connection.QueryFirstOrDefaultAsync<string?>(
+                    checkSql,
+                    new { Id = id },
+                    transaction
+                );
+
+                // Evento não existe → aborta transação e retorna 404
+                if (status is null)
+                {
+                    transaction.Rollback();
+                    return DeleteEventResult.NotFound;
+                }
+
+                // Evento não está em DRAFT (ACTIVE ou FINISHED) → bloqueia
+                if (status != "DRAFT")
+                {
+                    transaction.Rollback();
+                    return DeleteEventResult.EventNotDraft;
+                }
+
+                // ─── Passo 2: apaga votos (segurança, mesmo que em DRAFT não deva ter) ───
+                const string deleteVotesSql = "DELETE FROM VotingTokens WHERE EventId = @Id;";
+                await connection.ExecuteAsync(deleteVotesSql, new { Id = id }, transaction);
+
+                // ─── Passo 3: apaga gladiadores do evento ───
+                const string deleteGladiatorsSql = "DELETE FROM Gladiators WHERE EventId = @Id;";
+                await connection.ExecuteAsync(deleteGladiatorsSql, new { Id = id }, transaction);
+
+                // ─── Passo 4: apaga o evento ───
+                const string deleteEventSql = "DELETE FROM Eventos WHERE Id = @Id;";
+                await connection.ExecuteAsync(deleteEventSql, new { Id = id }, transaction);
+
+                // ─── Tudo ok → confirma a transação ───
+                transaction.Commit();
+                return DeleteEventResult.Success;
+            }
+            catch
+            {
+                // Qualquer erro → desfaz tudo e propaga a exceção
+                transaction.Rollback();
+                throw;
+            }
+        }
 
     }
 }

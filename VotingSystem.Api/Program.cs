@@ -30,6 +30,7 @@ builder.Services.AddScoped<IEventRepository, EventRepository>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IFinanceRepository, FinanceRepository>();
+builder.Services.AddScoped<IActivityRepository, ActivityRepository>();
 builder.Services.AddTransient(provider =>
 {
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
@@ -95,7 +96,8 @@ builder.Services.AddCors(options =>
         policy.WithOrigins(
             "http://localhost:5173",  // eleitor
             "http://localhost:5174", // caixa
-            "http://localhost:5175"    // urna
+            "http://localhost:5175",    // urna
+            "http://localhost:5176"    // admin
             )
               .AllowAnyHeader()
               .AllowAnyMethod();

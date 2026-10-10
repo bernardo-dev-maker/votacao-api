@@ -30,10 +30,6 @@ public class VotesController : ControllerBase
         // O TokenService gera o Hash SHA-256 que corresponde à coluna PublicTokenHash do SQL Server.
         string tokenHash = _tokenService.GenerateTokenHash(request.PublicToken);
 
-        Console.WriteLine("=========================");
-        Console.WriteLine($"TOKEN ORIGINAL: {request.PublicToken}");
-        Console.WriteLine($"TOKEN HASH: {tokenHash}");
-        Console.WriteLine("============================");
 
         // ATÔMICO: Executa a Stored Procedure sp_RegisterVote no SQL Server com UPDLOCK/ROWLOCK.
         // O banco faz a trava de linha e a queima do token no mesmo milissegundo

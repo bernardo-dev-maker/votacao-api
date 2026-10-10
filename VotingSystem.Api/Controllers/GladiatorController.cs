@@ -51,6 +51,7 @@ public class GladiatorController : ControllerBase
 
     // Atualiza um gladiador existente com base no ID informado
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "Admin, Plataforma")]
     public async Task<IActionResult> Update(int id, [FromBody] UpdateGladiatorDto dto)
     {
         bool updated = await _gladiatorRepository.UpdateAsync(id, dto);
@@ -64,4 +65,33 @@ public class GladiatorController : ControllerBase
         // Retorna HTTP 204 No Content indicando alteração concluída
         return NoContent();
     }
+
+
+    // Deleta um gladiador existente (só permitido se o evento estiver em rascunho)
+    [HttpDelete("{id:int}")]
+    [Authorize(Roles = "Admin, Plataforma")]
+    public async Task<IActionResult> Delete(int id)
+    {
+        var result = await _gladiatorRepository.DeleteAsync(id);
+
+        return result switch
+        {
+            // Gladiador não encontrado
+            DeleteGladiatorResult.NotFound =>
+                NotFound(new { message = "Gladiador não encontrado." }),
+
+            // Evento já ativado/encerrado → lista congelada
+            DeleteGladiatorResult.EventNotDraft =>
+                BadRequest(new { message = "Não é possível excluir gladiadores de um evento já ativado. Desative ou apague o evento se ele ainda for um rascunho." }),
+
+            // Sucesso
+            DeleteGladiatorResult.Success =>
+                NoContent(),
+
+            // Fallback (nunca deve cair aqui)
+            _ => StatusCode(500, new { message = "Erro inesperado ao deletar gladiador." })
+        };
+    }
+
+
 }

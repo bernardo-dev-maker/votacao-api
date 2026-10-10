@@ -8,7 +8,7 @@ using Microsoft.Extensions.Configuration;
 using VotingSystem.Application.DTOs;
 using VotingSystem.Application.Interfaces;
 using System.Linq;   // ← pro .ToList()
-
+using System.Collections.Generic;
 
 namespace VotingSystem.Infraestructure.Repositories
 {
@@ -53,39 +53,107 @@ namespace VotingSystem.Infraestructure.Repositories
         }
 
         // Método que ajuda a filtrar as vendas diárias do caixa
+        // Busca o resumo de um dia + comparação com ontem + distribuição por hora.
+        // Retorna tudo em 1 round-trip (3 queries com Dapper QueryMultiple).
         public async Task<DailyFinanceSummaryDto> GetDailySummaryAsync(DateTime date, Guid? operatorUserId = null)
         {
             using IDbConnection db = new SqlConnection(_connectionString);
 
-            // O filtro CAST(CreatedAt AS DATE) garante que buscamos APENAS as vendas da data informada,
-            // isolando completamente o histórico de outros dias.
-            string query = @"
-                SELECT
-                    @Date AS Date,
-                    @OperatorUserId AS OperatorUserId,
-                    COUNT(Id) AS TotalTokensIssued,
-                    ISNULL(SUM(Quantity), 0) AS TotalVotesIssued,
-                    ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
-                FROM VotingTokens
-                WHERE CAST(CreatedAt AS DATE) = CAST(@Date AS DATE)
-                    AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId);";
+            // Data de ontem (pra comparação)
+            var ontem = date.AddDays(-1);
 
-            var result = await db.QueryFirstOrDefaultAsync<DailyFinanceSummaryDto>(query, new
+            const string sql = @"
+        -- ──────────────────────────────────────────
+        -- Q1: Resumo de HOJE (mesma query do original)
+        -- ──────────────────────────────────────────
+        SELECT
+            @Date AS Date,
+            @OperatorUserId AS OperatorUserId,
+            COUNT(Id) AS TotalTokensIssued,
+            ISNULL(SUM(Quantity), 0) AS TotalVotesIssued,
+            ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
+        FROM VotingTokens
+        WHERE CAST(CreatedAt AS DATE) = CAST(@Date AS DATE)
+            AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId);
+
+        -- ──────────────────────────────────────────
+        -- Q2: Resumo de ONTEM (pra calcular delta)
+        -- ──────────────────────────────────────────
+        SELECT
+            COUNT(Id) AS TotalTokensIssued,
+            ISNULL(SUM(Quantity), 0) AS TotalVotesIssued,
+            ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
+        FROM VotingTokens
+        WHERE CAST(CreatedAt AS DATE) = CAST(@Yesterday AS DATE)
+            AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId);
+
+        -- ──────────────────────────────────────────
+        -- Q3: Distribuição POR HORA de hoje (pro gráfico)
+        -- Só retorna as horas que tiveram atividade
+        -- ──────────────────────────────────────────
+        SELECT
+            DATEPART(HOUR, CreatedAt) AS Hour,
+            COUNT(Id) AS TotalTokens,
+            ISNULL(SUM(Quantity), 0) AS TotalVotes,
+            ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
+        FROM VotingTokens
+        WHERE CAST(CreatedAt AS DATE) = CAST(@Date AS DATE)
+            AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId)
+        GROUP BY DATEPART(HOUR, CreatedAt)
+        ORDER BY Hour;
+    ";
+
+            using var multi = await db.QueryMultipleAsync(sql, new
             {
                 Date = date,
-                operatorUserId = operatorUserId
+                Yesterday = ontem,
+                OperatorUserId = operatorUserId
             });
 
-            return result ?? new DailyFinanceSummaryDto
-            {
-                Date = date,
-                OperatorUserId = operatorUserId,
-                TotalTokensIssued = 0,
-                TotalVotesIssued = 0,
-                TotalRevenue = 0
-            };
+            // ─── Lê Q1 (resumo de hoje) ───
+            var hoje = await multi.ReadFirstOrDefaultAsync<DailyFinanceSummaryDto>()
+                ?? new DailyFinanceSummaryDto
+                {
+                    Date = date,
+                    OperatorUserId = operatorUserId,
+                    TotalTokensIssued = 0,
+                    TotalVotesIssued = 0,
+                    TotalRevenue = 0
+                };
+
+            // ─── Lê Q2 (resumo de ontem) ───
+            var ontemSummary = await multi.ReadFirstOrDefaultAsync<DailyComparisonDto>()
+                ?? new DailyComparisonDto();
+
+            // ─── Lê Q3 (por hora) ───
+            var hourly = (await multi.ReadAsync<HourlyFinanceDto>()).ToList();
+
+            // ─── Calcula os deltas ───
+            ontemSummary.TokensDeltaPct = CalcularDelta(hoje.TotalTokensIssued, ontemSummary.TotalTokensIssued);
+            ontemSummary.VotesDeltaPct = CalcularDelta(hoje.TotalVotesIssued, ontemSummary.TotalVotesIssued);
+            ontemSummary.RevenueDeltaPct = CalcularDelta(hoje.TotalRevenue, ontemSummary.TotalRevenue);
+
+            // ─── Anexa ao resultado final ───
+            hoje.Comparison = ontemSummary;
+            hoje.Hourly = hourly;
+
+            return hoje;
         }
 
+        // Helper: calcula % de variação entre dois valores
+        // Retorna 100 se o anterior era 0 e o atual subiu
+        // Retorna 0 se ambos são 0
+        private static double CalcularDelta(decimal atual, decimal anterior)
+        {
+            if (anterior == 0)
+                return atual > 0 ? 100 : 0;
+
+            return Math.Round((double)((atual - anterior) / anterior * 100), 1);
+        }
+
+        // Overload pra int (o C# infere qual chamar pelo tipo)
+        private static double CalcularDelta(int atual, int anterior)
+            => CalcularDelta((decimal)atual, (decimal)anterior);
 
         // Gera relatório financeiro agregado pra um período,
         // com filtros opcionais por caixa (userId) e evento (eventId).
@@ -283,8 +351,16 @@ namespace VotingSystem.Infraestructure.Repositories
 
             // INSERT (não UPDATE) — mantém o histórico de mudanças
             const string sql = @"
-                INSERT INTO CommissionSettings (Percentual, UpdatedAt, UpdatedByUserId)
-                VALUES (@Percentual, GETDATE(), @UpdatedByUserId);";
+                DECLARE @UltimaDataPaga datetime2;
+                DECLARE @PercentualAtual decimal(5,2);
+
+                SELECT @UltimaDataPaga = MAX(UltimaDataPaga) FROM CommissionSettings;
+
+                SELECT TOP 1 @PercentualAtual = ISNULL(PercentualCicloAtual, Percentual)
+                FROM CommissionSettings ORDER BY Id DESC;
+
+                INSERT INTO CommissionSettings (Percentual, UpdatedAt, UpdatedByUserId, UltimaDataPaga, PercentualCicloAtual)
+                VALUES (@Percentual, GETDATE(), @UpdatedByUserId, @UltimaDataPaga, @PercentualAtual);";
 
             await db.ExecuteAsync(sql, new
             {
@@ -322,7 +398,281 @@ namespace VotingSystem.Infraestructure.Repositories
             return rowsAffected > 0;
         }
 
-    
+
+        // ============================================================
+        // NOVO MODELO: COMISSÃO POR CICLO ROLANTE
+        // ============================================================
+        // Ciclo = período entre "última data paga + 1" e "data de corte".
+        // Não existe mês civil. Cada ciclo é independente.
+        //
+        // ⚠️ IMPORTANTE: não filtra por Status. Conta TODOS os tokens
+        //    emitidos (mesma regra do GetDailySummaryAsync e GetReportAsync).
+        //    Motivo: o dinheiro entra no momento da emissão, não do uso.
+        // ============================================================
+
+        // ─── ACUMULADOS GERAIS (KPIs do topo) ───
+        public async Task<ComissaoAcumuladosDto> GetComissaoAcumuladosAsync()
+        {
+            using IDbConnection db = new SqlConnection(_connectionString);
+
+            // 1. Percentual atual
+            var percentualAtual = await db.ExecuteScalarAsync<decimal?>(
+                "SELECT TOP 1 ISNULL(PercentualCicloAtual, Percentual) FROM CommissionSettings ORDER BY Id DESC;")
+                ?? 0m;
+
+            // 2. Bruto (tudo que já foi vendido)
+            var totalBruto = await db.ExecuteScalarAsync<decimal>(@"
+                SELECT ISNULL(SUM(TotalPrice), 0)
+                FROM VotingTokens WITH (NOLOCK);");
+
+            // 3. Total já pago (ciclos fechados com PAID)
+            var totalPago = await db.ExecuteScalarAsync<decimal>(@"
+                SELECT ISNULL(SUM(ValorComissao), 0)
+                FROM Comissoes WITH (NOLOCK)
+                WHERE Status = 'PAID' AND DataInicio IS NOT NULL;");
+
+            // 4. Ciclo atual (pendente)
+            var cicloAtual = await GetCicloAtualAsync();
+            var totalPendente = cicloAtual.ValorComissao;
+
+            // 5. Total plataforma = pago + pendente
+            var totalPlataforma = totalPago + totalPendente;
+
+            // 6. Total liga = bruto - plataforma
+            var totalLiga = totalBruto - totalPlataforma;
+
+            return new ComissaoAcumuladosDto
+            {
+                TotalBruto = totalBruto,
+                TotalPlataforma = totalPlataforma,
+                TotalLiga = totalLiga,
+                TotalPago = totalPago,
+                TotalPendente = totalPendente,
+                PercentualAtual = percentualAtual
+            };
+        }
+
+        // ─── CICLO ATUAL ───
+        public async Task<CicloAtualDto> GetCicloAtualAsync()
+        {
+            using IDbConnection db = new SqlConnection(_connectionString);
+
+            var ultimaDataPaga = await db.ExecuteScalarAsync<DateTime?>(
+                "SELECT MAX(UltimaDataPaga) FROM CommissionSettings;");
+
+            // Se nunca pagou → hoje. Senão → dia seguinte ao último corte.
+            var dataInicio = ultimaDataPaga?.Date.AddDays(1) ?? DateTime.Now.Date;
+
+            var percentualAtual = await db.ExecuteScalarAsync<decimal?>(@"
+                 SELECT TOP 1 ISNULL(PercentualCicloAtual, Percentual)
+                 FROM CommissionSettings
+                 ORDER BY Id DESC;") ?? 0m;
+
+            var resumo = await db.QueryFirstAsync<dynamic>(@"
+                SELECT
+                    ISNULL(SUM(TotalPrice), 0) AS TotalVendido,
+                    COUNT(Id) AS TotalTokens,
+                    ISNULL(SUM(Quantity), 0) AS TotalVotos
+                FROM VotingTokens WITH (NOLOCK)
+                WHERE CreatedAt >= @DataInicio;",
+                new { DataInicio = dataInicio });
+
+            decimal totalVendido = (decimal)resumo.TotalVendido;
+            int totalTokens = (int)resumo.TotalTokens;
+            int totalVotos = (int)resumo.TotalVotos;
+            var valorComissao = Math.Round(totalVendido * percentualAtual / 100m, 2);
+
+            return new CicloAtualDto
+            {
+                DataInicio = dataInicio,
+                DataFim = DateTime.Now,
+                TotalVendido = totalVendido,
+                TotalTokens = totalTokens,
+                TotalVotos = totalVotos,
+                PercentualAtual = percentualAtual,
+                ValorComissao = valorComissao
+            };
+        }
+
+        // ─── SIMULAÇÃO (não altera nada) ───
+        public async Task<CicloAtualDto> GetCicloAteAsync(DateTime ate)
+        {
+            using IDbConnection db = new SqlConnection(_connectionString);
+
+            var ultimaDataPaga = await db.ExecuteScalarAsync<DateTime?>(
+                "SELECT TOP 1 UltimaDataPaga FROM CommissionSettings ORDER BY Id DESC;");
+
+            var dataInicio = ultimaDataPaga?.Date.AddDays(1) ?? DateTime.Now.Date;
+
+            var percentualAtual = await db.ExecuteScalarAsync<decimal?>(
+                "SELECT TOP 1 Percentual FROM CommissionSettings ORDER BY Id DESC;")
+                ?? 0m;
+
+            // Pega até o fim do dia escolhido
+            var ateFinal = ate.Date.AddDays(1);
+
+            var resumo = await db.QueryFirstAsync<dynamic>(@"
+                SELECT
+                    ISNULL(SUM(TotalPrice), 0) AS TotalVendido,
+                    COUNT(Id) AS TotalTokens,
+                    ISNULL(SUM(Quantity), 0) AS TotalVotos
+                FROM VotingTokens WITH (NOLOCK)
+                WHERE CreatedAt >= @DataInicio
+                  AND CreatedAt < @DataFim;",
+                new { DataInicio = dataInicio, DataFim = ateFinal });
+
+            decimal totalVendido = (decimal)resumo.TotalVendido;
+            int totalTokens = (int)resumo.TotalTokens;
+            int totalVotos = (int)resumo.TotalVotos;
+            var valorComissao = Math.Round(totalVendido * percentualAtual / 100m, 2);
+
+            return new CicloAtualDto
+            {
+                DataInicio = dataInicio,
+                DataFim = ate.Date,
+                TotalVendido = totalVendido,
+                TotalTokens = totalTokens,
+                TotalVotos = totalVotos,
+                PercentualAtual = percentualAtual,
+                ValorComissao = valorComissao
+            };
+        }
+
+        // ─── HISTÓRICO DE CICLOS FECHADOS ───
+        public async Task<IEnumerable<HistoricoCicloDto>> GetHistoricoCiclosAsync(int limit = 12)
+        {
+            using IDbConnection db = new SqlConnection(_connectionString);
+
+            const string sql = @"
+                SELECT TOP (@Limit)
+                    Id,
+                    DataInicio,
+                    DataFim,
+                    TotalVendido,
+                    Percentual,
+                    ValorComissao,
+                    Status,
+                    PaidAt
+                FROM Comissoes WITH (NOLOCK)
+                WHERE DataInicio IS NOT NULL
+                ORDER BY DataFim DESC;";
+
+            return await db.QueryAsync<HistoricoCicloDto>(sql, new { Limit = limit });
+        }
+
+        // ─── FECHAR CICLO (marca como pago + inicia novo) ───
+        public async Task<FecharCicloResponseDto> FecharCicloAsync(DateTime dataCorte, Guid userId)
+        {
+            using IDbConnection db = new SqlConnection(_connectionString);
+
+            var dataCorteDate = dataCorte.Date;
+            var dataFimDia = dataCorteDate.AddDays(1);
+
+            // ── 1. Última data paga (MAX ignora NULLs) ──
+            var ultimaDataPaga = await db.ExecuteScalarAsync<DateTime?>(
+                "SELECT MAX(UltimaDataPaga) FROM CommissionSettings;");
+
+            var dataInicio = ultimaDataPaga?.Date.AddDays(1) ?? DateTime.Now.Date;
+
+            if (dataInicio > dataCorteDate)
+            {
+                throw new InvalidOperationException(
+                    "A data de corte é anterior ao início do ciclo atual.");
+            }
+
+            // ── 2. Percentual VIGENTE no ciclo ──
+            var percentualCiclo = await db.ExecuteScalarAsync<decimal?>(@"
+                SELECT TOP 1 ISNULL(PercentualCicloAtual, Percentual)
+                FROM CommissionSettings
+                ORDER BY Id DESC;") ?? 0m;
+
+            // ── 3. Percentual CONFIGURADO (que vai valer no próximo ciclo) ──
+            var percentualConfigurado = await db.ExecuteScalarAsync<decimal?>(@"
+                SELECT TOP 1 Percentual
+                FROM CommissionSettings
+                ORDER BY Id DESC;") ?? 0m;
+
+            // ── 4. Total vendido no ciclo ──
+            var totalVendido = await db.ExecuteScalarAsync<decimal>(@"
+                SELECT ISNULL(SUM(TotalPrice), 0)
+                FROM VotingTokens WITH (NOLOCK)
+                WHERE CreatedAt >= @DataInicio
+                AND CreatedAt < @DataFim;",
+                new { DataInicio = dataInicio, DataFim = dataFimDia });
+
+            // ── 5. Comissão calculada com a % VIGENTE ──
+            var valorComissao = Math.Round(totalVendido * percentualCiclo / 100m, 2);
+
+            // ╔══════════════════════════════════════════════════════════╗
+            // ║  NOVO — VALIDAÇÕES (Risco 1 + Risco 3)                    ║
+            // ║  Vai EXATAMENTE AQUI — antes do INSERT                    ║
+            // ╚══════════════════════════════════════════════════════════╝
+
+            // Validação: já existe ciclo com esse mesmo período? (evita clique duplo)
+            var jaExiste = await db.ExecuteScalarAsync<int>(@"
+                 SELECT COUNT(*) FROM Comissoes
+                 WHERE DataInicio = @DataInicio AND DataFim = @DataFim;",
+                new { DataInicio = dataInicio, DataFim = dataCorteDate });
+
+            if (jaExiste > 0)
+            {
+                throw new InvalidOperationException(
+                    "Esse ciclo já foi fechado. Atualize a página e tente novamente.");
+            }
+
+            // Validação: ciclo vazio? (evita poluir histórico)
+            if (totalVendido == 0)
+            {
+                throw new InvalidOperationException(
+                    "Não há vendas no ciclo atual. Aguarde novas vendas antes de fechar.");
+            }
+
+            // ╔══════════════════════════════════════════════════════════╗
+            // ║  FIM DAS VALIDAÇÕES                                       ║
+            // ╚══════════════════════════════════════════════════════════╝
+
+            // ── 6. Insere em Comissoes (histórico) ──
+            var insertSql = @"
+                INSERT INTO Comissoes 
+                     (DataInicio, DataFim, Percentual, TotalVendido, ValorComissao, Status, PaidAt, CreatedAt)
+                OUTPUT INSERTED.Id
+                VALUES 
+                     (@DataInicio, @DataFim, @Percentual, @TotalVendido, @ValorComissao, 'PAID', GETDATE(), GETDATE());";
+
+            var novoId = await db.ExecuteScalarAsync<int>(insertSql, new
+            {
+                DataInicio = dataInicio,
+                DataFim = dataCorteDate,
+                Percentual = percentualCiclo,
+                TotalVendido = totalVendido,
+                ValorComissao = valorComissao
+            });
+
+            // ── 7. Atualiza estado: nova data paga + ATIVA a % configurada ──
+            await db.ExecuteAsync(@"
+                UPDATE CommissionSettings
+                SET UltimaDataPaga = @DataCorte,
+                PercentualCicloAtual = @PercentualConfigurado
+                 WHERE Id = (SELECT TOP 1 Id FROM CommissionSettings ORDER BY Id DESC);",
+                new
+                {
+                    DataCorte = dataCorteDate,
+                    PercentualConfigurado = percentualConfigurado
+                });
+
+            // ── 8. Retorna ──
+            return new FecharCicloResponseDto
+            {
+                Id = novoId,
+                DataInicio = dataInicio,
+                DataFim = dataCorteDate,
+                TotalVendido = totalVendido,
+                Percentual = percentualCiclo,
+                ValorComissao = valorComissao,
+                PaidAt = DateTime.Now
+            };
+        }
+
 
     }
 }

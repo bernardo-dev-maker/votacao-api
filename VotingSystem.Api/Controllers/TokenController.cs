@@ -26,6 +26,7 @@ public class TokenController : ControllerBase
     }
 
     [HttpPost("GerarToken")]
+    [Authorize(Roles = "Admin, Plataforma, Caixa")]
     public async Task<IActionResult> Generate([FromBody] GenerateTokenRequest request)
     {
         if (request.Quantity <= 0)
@@ -58,6 +59,7 @@ public class TokenController : ControllerBase
 
     // Método que busca o tokens emitidos hoje
     [HttpGet("meus-tokens-hoje")]
+    [Authorize(Roles = "Admin, Plataforma, Caixa")]
     public async Task<IActionResult> GetMeusTokensHoje()
     {
         // 1. Pega o userId do token JWT (nameid)
@@ -83,7 +85,7 @@ public class TokenController : ControllerBase
     // Exemplo: /api/Token/buscar?q=LR-3FCD4E39
     // Exemplo: /api/Token/buscar?q=bernardo@gmail.com
     [HttpGet("buscar")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin, Plataforma")]
     public async Task<IActionResult> Buscar([FromQuery] string q)
     {
         // Se não veio termo de busca, retorna erro claro

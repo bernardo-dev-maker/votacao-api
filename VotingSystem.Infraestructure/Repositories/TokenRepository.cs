@@ -77,7 +77,7 @@ public class TokenRepository : ITokenRepository
     }
 
 
-    // Busca tokens por token, email ou nome (do caixa ou do eleitor)
+    // Busca tokens por: token, email, nome (caixa/eleitor), nome real do gladiador ou stage name
     // Retorna a cadeia de custódia completa pra auditoria
     public async Task<IEnumerable<TokenAuditItemDto>> SearchTokensAsync(string query)
     {
@@ -116,6 +116,8 @@ public class TokenRepository : ITokenRepository
                 OR eleitor.Email LIKE @Busca
                 OR caixa.Name LIKE @Busca
                 OR eleitor.Name LIKE @Busca
+                OR gladiador.Name LIKE @Busca
+                OR gladiador.StageName LIKE @Busca
             ORDER BY vt.CreatedAt DESC;";
 
         return await db.QueryAsync<TokenAuditItemDto>(sql, new
@@ -124,4 +126,3 @@ public class TokenRepository : ITokenRepository
         });
     }
 }
-

@@ -92,4 +92,41 @@ public class GladiatorRepository : IGladiatorRepository
         // Retorna true se encontrou o registro e alterou pelo menos uma linha
         return rowsAffected > 0;
     }
+
+
+
+    // Deleta um gladiador apenas se o evento dele estiver em DRAFT (rascunho)
+    public async Task<DeleteGladiatorResult> DeleteAsync(int id)
+    {
+        // ─── Passo 1: descobre o status do evento dono do gladiador ───
+        // Usamos INNER JOIN pra saber o Status do evento numa única query.
+        const string checkSql = @"
+        SELECT E.Status
+        FROM Gladiators G WITH (NOLOCK)
+        INNER JOIN Eventos E ON E.Id = G.EventId
+        WHERE G.Id = @Id;";
+
+        // ─── Passo 2: SQL de deleção ───
+        const string deleteSql = "DELETE FROM Gladiators WHERE Id = @Id;";
+
+        using var connection = new SqlConnection(ConnectionString);
+
+        // QueryFirstOrDefaultAsync<int?> retorna null se nenhum registro bater
+        var status = await connection.QueryFirstOrDefaultAsync<string?>(checkSql, new { Id = id });
+
+        // Gladiador não existe → 404
+        if (status is null)
+            return DeleteGladiatorResult.NotFound;
+
+        // Evento não está em DRAFT → 400 (lista congelada após ativar)
+        // ⚠️ AJUSTE AQUI se o valor de DRAFT no teu banco for diferente de 1
+        if (status != "DRAFT")
+            return DeleteGladiatorResult.EventNotDraft;
+
+        // Evento é DRAFT → pode deletar
+        await connection.ExecuteAsync(deleteSql, new { Id = id });
+        return DeleteGladiatorResult.Success;
+    }
+
+
 }
