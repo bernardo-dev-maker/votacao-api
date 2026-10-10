@@ -47,6 +47,7 @@ artifacts/
 # ============================================
 appsettings.Development.json
 appsettings.Local.json
+appsettings.json
 .env
 
 # ============================================
