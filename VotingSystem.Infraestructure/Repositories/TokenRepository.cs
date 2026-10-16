@@ -3,16 +3,26 @@ using Dapper;
 using Microsoft.Data.SqlClient;
 using VotingSystem.Application.DTOs;
 using VotingSystem.Application.Interfaces;
+using Microsoft.Extensions.Configuration;
+
 
 namespace VotingSystem.Infraestructure.Repositories;
 
 public class TokenRepository : ITokenRepository
 {
-    private const string ConnectionString = "Server=BERNARDO-BALANG;Database=LigaRompimento;Integrated Security=True;TrustServerCertificate=True;";
+    private readonly string _connectionString;
 
+    public TokenRepository(IConfiguration configuration)
+    {
+        _connectionString = configuration.GetConnectionString("DefaultConnection")
+
+            ?? throw new InvalidOperationException(
+                "A ConnectionString 'DefaultConnection' não foi configurada."
+            );
+    }
     public async Task SaveTokenAsync(Guid id, Guid? eventId, string publicTokenHash, string publicTokenPlain, int quantity, decimal unitPriceAtEmission, decimal totalPrice, Guid createdByUserId)
     {
-        using IDbConnection db = new SqlConnection(ConnectionString);
+        using IDbConnection db = new SqlConnection(_connectionString);
 
         const string sql = @"
             INSERT INTO VotingTokens (
@@ -55,7 +65,7 @@ public class TokenRepository : ITokenRepository
 
     public async Task<IEnumerable<TokenListItem>> GetTokensTodayAsync(Guid createdByUserId)
     {
-        using IDbConnection db = new SqlConnection(ConnectionString);
+        using IDbConnection db = new SqlConnection(_connectionString);
 
         const string sql = @"
             SELECT 
@@ -81,7 +91,7 @@ public class TokenRepository : ITokenRepository
     // Retorna a cadeia de custódia completa pra auditoria
     public async Task<IEnumerable<TokenAuditItemDto>> SearchTokensAsync(string query)
     {
-        using IDbConnection db = new SqlConnection(ConnectionString);
+        using IDbConnection db = new SqlConnection(_connectionString);
 
         const string sql = @"
             SELECT TOP 50

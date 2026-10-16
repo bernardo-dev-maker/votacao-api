@@ -18,4 +18,7 @@ public interface IAuthService
 
     // Gera uma string aleatória e segura para ser usada como Token de Recuperação de Senha
     string GenerateResetToken();
+
+    // Valida se a senha atende a política mínima (>= 8 caracteres)
+    bool IsPasswordValid(string password);
 }

@@ -19,11 +19,20 @@ public class AuthService : IAuthService
         _configuration = configuration;
     }
 
-    // 1. Criptografa a senha em texto limpo usando o algoritmo BCrypt
+    // 1.0 Criptografa a senha em texto limpo usando o algoritmo BCrypt
     public string HashPassword(string password)
     {
         // O BCrypt gera automaticamente um 'Salt' (tempero de segurança) e aplica o Hash
         return BCrypt.Net.BCrypt.HashPassword(password);
+    }
+
+    // 1.1 Valida se a senha atende a política mínima (>= 8 caracteres)
+    public bool IsPasswordValid(string password)
+    {
+        if (string.IsNullOrWhiteSpace(password))
+            return false;
+
+        return password.Length >= 8;
     }
 
     // 2. Valida se a senha digitada pelo usuário corresponde ao Hash do banco
@@ -34,19 +43,29 @@ public class AuthService : IAuthService
     }
 
     // 3. Gera um token alfanumérico seguro para recuperação de senha
+    // 3. Gera um código alfanumérico de 8 caracteres para recuperação de senha
+    //    - Usa RandomNumberGenerator (criptograficamente seguro)
+    //    - Remove I, O, 0, 1 para evitar confusão ao digitar
     public string GenerateResetToken()
     {
-        // Cria 32 bytes de números aleatórios criptograficamente seguros
-        var randomNumber = new byte[32];
+        // Alfabeto sem caracteres ambíguos (I, O, 0, 1, L)
+        const string chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+        const int tamanho = 8;
+
+        var resultado = new char[tamanho];
         using var rng = RandomNumberGenerator.Create();
-        rng.GetBytes(randomNumber);
 
+        // Gera bytes aleatórios e mapeia cada um para um char do alfabeto
+        var bytes = new byte[tamanho];
+        rng.GetBytes(bytes);
 
-        // Converte os bytes em uma string Base64 limpa para ser enviada na requisição
-        return Convert.ToBase64String(randomNumber)
-            .Replace("+", "")
-            .Replace("/", "")
-            .Replace("=", "");
+        for (int i = 0; i < tamanho; i++)
+        {
+            // O módulo garante que o índice fique dentro do alfabeto
+            resultado[i] = chars[bytes[i] % chars.Length];
+        }
+
+        return new string(resultado);
     }
 
 

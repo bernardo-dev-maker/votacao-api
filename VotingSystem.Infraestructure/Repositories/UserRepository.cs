@@ -62,7 +62,9 @@ public class UserRepository : IUserRepository
                 Email,
                 PasswordHash,
                 Role,
-                IsActive
+                IsActive,
+                FailedAttempts,
+                LockedUntil
             FROM Users WITH (NOLOCK)
             WHERE Email = @Email;";
 
@@ -72,6 +74,90 @@ public class UserRepository : IUserRepository
         // O QueryFirstOrDefaultAsync retorna o utilizador encontrado ou null caso o e-mail não exista
         return await connection.QueryFirstOrDefaultAsync<UserAuthDto>(sql, new { Email = email });
     }
+
+
+    // Incrementa tentativas falhas. Se atingir o máximo, bloqueia a conta.
+    public async Task<(int FailedAttempts, DateTime? LockedUntil)> IncrementFailedAttemptsAsync(
+    Guid userId,
+    int maxAttempts,
+    TimeSpan lockDuration)
+    {
+        using var connection = new SqlConnection(_connectionString);
+
+        // ─── 1. Lê o estado atual ───
+        const string readSql = @"
+        SELECT FailedAttempts, LockedUntil
+        FROM Users WITH (NOLOCK)
+        WHERE Id = @UserId;";
+
+        var state = await connection.QueryFirstOrDefaultAsync<(int FailedAttempts, DateTime? LockedUntil)>(
+            readSql, new { UserId = userId });
+
+        // ─── 2. Se já tem bloqueio ativo, NÃO incrementa nem estende ───
+        if (state.LockedUntil.HasValue && state.LockedUntil.Value > DateTime.Now)
+        {
+            return state;
+        }
+
+        // ─── 3. Se o bloqueio anterior já expirou, reseta o contador ───
+        int currentAttempts = state.FailedAttempts;
+        if (state.LockedUntil.HasValue && state.LockedUntil.Value <= DateTime.Now)
+        {
+            currentAttempts = 0;
+        }
+
+        // ─── 4. Incrementa o contador ───
+        int newAttempts = currentAttempts + 1;
+
+        // ─── 5. Se atingiu o máximo, bloqueia ───
+        if (newAttempts >= maxAttempts)
+        {
+            var lockedUntil = DateTime.Now.Add(lockDuration);
+
+            const string lockSql = @"
+            UPDATE Users
+            SET FailedAttempts = @FailedAttempts,
+                LockedUntil = @LockedUntil
+            WHERE Id = @UserId;";
+
+            await connection.ExecuteAsync(lockSql, new
+            {
+                UserId = userId,
+                FailedAttempts = newAttempts,
+                LockedUntil = lockedUntil
+            });
+
+            return (newAttempts, lockedUntil);
+        }
+
+        // ─── 6. Só incrementa (sem bloquear ainda) ───
+        const string updateSql = @"
+        UPDATE Users
+        SET FailedAttempts = @FailedAttempts
+        WHERE Id = @UserId;";
+
+        await connection.ExecuteAsync(updateSql, new
+        {
+            UserId = userId,
+            FailedAttempts = newAttempts
+        });
+
+        return (newAttempts, null);
+    }
+
+    // Reseta contador e limpa bloqueio (após login bem-sucedido)
+    public async Task ResetFailedAttemptsAsync(Guid userId)
+    {
+        const string sql = @"
+        UPDATE Users
+        SET FailedAttempts = 0,
+            LockedUntil = NULL
+        WHERE Id = @UserId;";
+
+        using var connection = new SqlConnection(_connectionString);
+        await connection.ExecuteAsync(sql, new { UserId = userId });
+    }
+
 
     // Desativa o acesso ddde um utilizador alterando a flag IsActive para 0 (false)
     public async Task<bool> InactivateAsync(Guid userId)
@@ -108,6 +194,25 @@ public class UserRepository : IUserRepository
         int rowsAffected = await connection.ExecuteAsync(sql, new { UserId = userId });
 
         // Retorna true se encontrou o usuário e atualizou a linha
+        return rowsAffected > 0;
+    }
+
+    // Atualiza o nome de um usuário (mantém todos os outros campos intactos)
+    public async Task<bool> UpdateNameAsync(Guid userId, string newName)
+    {
+        const string sql = @"
+        UPDATE Users
+        SET Name = @Name
+        WHERE Id = @UserId;";
+
+        using var connection = new SqlConnection(_connectionString);
+
+        int rowsAffected = await connection.ExecuteAsync(sql, new
+        {
+            UserId = userId,
+            Name = newName
+        });
+
         return rowsAffected > 0;
     }
 
@@ -171,7 +276,7 @@ public class UserRepository : IUserRepository
 
 
     // Lista todos os usuários, com filtro opcional por role
-    public async Task<IEnumerable<UserListItemDto>> GetAllUsersAsync(string? role)
+    public async Task<IEnumerable<UserListItemDto>> GetAllUsersAsync(string? role, string loggedRole)
     {
         const string sql = @"
             SELECT
@@ -183,10 +288,34 @@ public class UserRepository : IUserRepository
                 CreatedAt
             FROM Users WITH (NOLOCK)
             WHERE (@Role IS NULL OR Role = @Role)
+                AND (
+                        @LoggedRole = 'Plataforma'
+                        OR Role IN ('Admin', 'Caixa', 'Urna')
+                    )
             ORDER BY CreatedAt DESC;";
 
         using var connection = new SqlConnection(_connectionString);
-        return await connection.QueryAsync<UserListItemDto>(sql, new { Role = role });
+        return await connection.QueryAsync<UserListItemDto>(sql, new
+        { 
+            Role = role,
+            LoggedRole = loggedRole
+        });
+    }
+
+    // Retorna o role de um usuário específico (usado pra validar hierarquia antes de ativar/inativar)
+    public async Task<string?> GetRoleByIdAsync(Guid id)
+    {
+        const string sql = @"
+            SELECT Role
+            FROM Users WITH (NOLOCK)
+            WHERE Id = @Id;";
+
+
+        using var connection = new SqlConnection(_connectionString);
+        return await connection.QueryFirstOrDefaultAsync<string?>(sql, new
+        {
+            Id = id
+        });
     }
 }
 

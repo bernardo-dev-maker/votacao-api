@@ -29,5 +29,13 @@ namespace VotingSystem.Application.DTOs
         // Flag que indica se a conta do usuário está ativa
         // Motivo: Impede que caixas desligados consigam logar mesmo informando a senha correta
         public bool IsActive { get; set; }
+
+        // Quantas tentativas de login erradas consecutivas o usuário fez
+        // Motivo: Usado no lockout — ao atingir 5, a conta é bloqueada temporariamente
+        public int FailedAttempts { get; set; }
+
+        // Data/hora até quando a conta está bloqueada (NULL = não bloqueada)
+        // Motivo: Verificar antes do login se a conta ainda está no período de lockout
+        public DateTime? LockedUntil { get; set;  }
     }
 }

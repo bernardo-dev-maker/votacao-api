@@ -20,7 +20,10 @@ namespace VotingSystem.Infraestructure.Repositories
         public FinanceRepository(IConfiguration configuration)
         {
             _connectionString = configuration.GetConnectionString("DefaultConnection")
-                ?? "Server=BERNARDO-BALANG;Database=LigaRompimento;Integrated Security=True;TrustServerCertificate=True;";
+
+                ?? throw new InvalidOperationException(
+                    "A ConnectionString 'DefaultConnection' não foi configurada."    
+                );
         }
 
 

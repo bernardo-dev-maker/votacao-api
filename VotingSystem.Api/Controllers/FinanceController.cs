@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using VotingSystem.Application.DTOs;
 using VotingSystem.Application.Interfaces;
+using Microsoft.Extensions.Caching.Memory;
+
 
 namespace VotingSystem.Api.Controllers
 {
@@ -14,11 +16,13 @@ namespace VotingSystem.Api.Controllers
     public class FinanceController : ControllerBase
     {
         private readonly IFinanceRepository _financeRepository;
+        private readonly IMemoryCache _cache;
 
         // Injeção de Dependência via construtor
-        public FinanceController(IFinanceRepository financeRepository)
+        public FinanceController(IFinanceRepository financeRepository, IMemoryCache cache)
         {
             _financeRepository = financeRepository;
+            _cache = cache;
         }
 
         /// <summary>
@@ -27,13 +31,26 @@ namespace VotingSystem.Api.Controllers
         [HttpGet("pricing")]
         public async Task<IActionResult> GetPricing()
         {
-            var pricing = await _financeRepository.GetCurrentPricingAsync();
-            if (pricing == null)
+            const string cacheKey = "finance_pricing";
+
+            if (!_cache.TryGetValue(cacheKey, out object? cachedPricing))
             {
-                return NotFound(new { message = "Configuração de preço não encontrada." });
+                cachedPricing = await _financeRepository.GetCurrentPricingAsync();
+
+                if (cachedPricing == null)
+                {
+                    return NotFound(new { message = "Configuração de preço não encontrada." });
+                }
+
+                var cacheOptions = new MemoryCacheEntryOptions
+                {
+                    AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(60)
+                };
+
+                _cache.Set(cacheKey, cachedPricing, cacheOptions);
             }
 
-            return Ok(pricing);
+            return Ok(cachedPricing);
         }
 
 
@@ -54,6 +71,9 @@ namespace VotingSystem.Api.Controllers
             {
                 return StatusCode(500, new { message = "Erro ao atualizar o preço do voto. " });
             }
+
+            // Limpa o cache para forçar o próxima leitura a pegar preço novo
+            _cache.Remove("finance_pricing");
 
             return Ok(new { message = "Preço unitário do voto atualizado com sucesso!" });
         }
@@ -168,35 +188,6 @@ namespace VotingSystem.Api.Controllers
             return Ok(report);
         }
 
-
-        /// Relatório de comissão da plataforma para um mês específico.
-        /// Se não informar ano/mês, assume o mês atual.
-        /// Retorna também o histórico dos últimos meses registrados.
-       
-        /*[HttpGet("commission")]
-        [Authorize(Roles = "Admin, Plataforma")]
-        public async Task<IActionResult> GetCommission(
-            [FromQuery] int? year,
-            [FromQuery] int? month)
-        {
-            var hoje = DateTime.Now.Date;
-            var ano = year ?? hoje.Year;
-            var mes = month ?? hoje.Month;
-
-            // Validação básica
-            if (mes < 1 || mes > 12)
-            {
-                return BadRequest(new { message = "Mês deve estar entre 1 e 12." });
-            }
-            if (ano < 2020 || ano > 2100)
-            {
-                return BadRequest(new { message = "Ano inválido." });
-            }
-
-            var report = await _financeRepository.GetCommissionReportAsync(ano, mes);
-            return Ok(report);
-        }*/
-
         /// Atualiza a % da comissão da plataforma.
         /// Restrito ao role "Plataforma" (dono do sistema).
         /// A liga (Admin) NÃO pode alterar.
@@ -225,48 +216,6 @@ namespace VotingSystem.Api.Controllers
             });
         }
        
-
-
-        /*/// <summary>
-        /// Marca um mês específico como pago.
-        /// Restrito ao role "Plataforma" (dono do sistema).
-        /// Não permite desmarcar — uma vez pago, é pago.
-        /// </summary>
-        [HttpPatch("commission/paid")]
-        [Authorize(Roles = "Plataforma")]
-        public async Task<IActionResult> MarkCommissionPaid([FromBody] MarkCommissionPaidRequestDto request)
-        {
-            // 1. Garante que o registro do mês existe (cria snapshot se necessário)
-            var report = await _financeRepository.GetCommissionReportAsync(request.Ano, request.Mes);
-
-            // 2. Se já tá pago, bloqueia
-            if (report.Status == "PAID")
-            {
-                return BadRequest(new
-                {
-                    message = $"O mês {request.Mes:D2}/{request.Ano} já foi marcado como pago."
-                });
-            }
-
-            // 3. Marca como pago
-            var updated = await _financeRepository.MarkCommissionPaidAsync(request.Ano, request.Mes);
-
-            if (!updated)
-            {
-                return StatusCode(500, new { message = "Erro ao marcar como pago. Tente novamente." });
-            }
-
-            // 4. Retorna sucesso com o valor pago
-            return Ok(new
-            {
-                message = $"Comissão de {request.Mes:D2}/{request.Ano} marcada como paga com sucesso!",
-                valorPago = report.ValorComissao,
-                ano = request.Ano,
-                mes = request.Mes
-            });
-        }*/
-
-
 
         // ============================================================
         // NOVO MODELO: COMISSÃO POR CICLO ROLANTE

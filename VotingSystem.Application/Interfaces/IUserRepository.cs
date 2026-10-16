@@ -19,6 +19,10 @@ public interface IUserRepository
     // Método de Ativação de Usuário
     Task<bool> ActivateAsync(Guid userId);
 
+
+    // Atualiza o nome de um usuário (mantém todos os outros campos intactos)
+    Task<bool> UpdateNameAsync(Guid userId, string newName);
+
     // Salva o token temporário de redefinição de senha associado ao usuário
     Task<bool> SaveResetTokenAsync(string email, string token, DateTime expiration);
 
@@ -27,5 +31,17 @@ public interface IUserRepository
 
 
     // Lista todos os usuários, com filtro opcional por role
-    Task<IEnumerable<UserListItemDto>> GetAllUsersAsync(string? role);
+    Task<IEnumerable<UserListItemDto>> GetAllUsersAsync(string? role, string loggedRole);
+
+    // Retorna o role de um usuário específico pelo Id (usado pra validar hierarquia)
+    Task<string?> GetRoleByIdAsync(Guid id);
+
+
+    // Incrementa o contador de tentativas falhas de um usuário.
+    // Se atingir 5, define LockedUntil = agora + 15 minutos.
+    // Retorna o estado atualizado (FailedAttempts e LockedUntil).
+    Task<(int FailedAttempts, DateTime? LockedUntil)> IncrementFailedAttemptsAsync(Guid userId, int maxAttempts, TimeSpan LockDuration);
+
+    // Reseta o contador de tentativas falhas (chamado após login com sucesso)
+    Task ResetFailedAttemptsAsync(Guid userId);
 }

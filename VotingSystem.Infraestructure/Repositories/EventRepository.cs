@@ -171,7 +171,7 @@ namespace VotingSystem.Infraestructure.Repositories
                         SELECT SUM(vt.Quantity) 
                         FROM VotingTokens vt 
                         WHERE vt.EventId = e.Id AND vt.Status = 'USED'
-                    ), 0) AS TotalVoters,
+                    ), 0) AS TotalVotes,
                     ISNULL((
                         SELECT COUNT(DISTINCT v.VoterId)
                         FROM Votes v WITH (NOLOCK)

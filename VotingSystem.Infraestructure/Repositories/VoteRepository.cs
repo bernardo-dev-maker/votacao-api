@@ -4,19 +4,30 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
 using VotingSystem.Application.DTOs;
 using VotingSystem.Application.Interfaces;
+using Microsoft.Extensions.Configuration;
+
 
 namespace VotingSystem.Infraestructure.Repositories;
 
 public class VoteRepository : IVoteRepository
 {
     //String de conexão com o banco de dados SQL Server
-    private const string ConnectionString = "Server=BERNARDO-BALANG;Database=LigaRompimento;Integrated Security=True;TrustServerCertificate=True;";
+    private readonly string _connectionString;
+
+    public VoteRepository(IConfiguration configuration)
+    {
+        _connectionString = configuration.GetConnectionString("DefaultConnection")
+
+            ?? throw new InvalidOperationException(
+                "A ConnectionString 'DefaultConnection' não foi configurada."
+            );
+    }
 
     //Executa a Store Procedure de registro atômico de voto no banco de dados
     public async Task<bool> RegisterVoteAsync(string tokenHash, Guid eventId, int gladiatorId, Guid voterId, Guid? urnId = null)
     {
         // Usando 'using' para garantir que a conexão com o banco seja fechada e descartada da memória automaticamente
-        using IDbConnection db = new SqlConnection(ConnectionString);
+        using IDbConnection db = new SqlConnection(_connectionString);
 
         // Prepara os parâmetros na mesma ordem e nome que a Stored Procedure sp_RegisterVote espera
         var parameters = new DynamicParameters();
@@ -69,7 +80,7 @@ public class VoteRepository : IVoteRepository
                 g.PhotoUrl
             ORDER BY TotalVotes DESC;";
 
-        using var connection = new SqlConnection(ConnectionString);
+        using var connection = new SqlConnection(_connectionString);
 
         return await connection.QueryAsync<GladiatorResultDto>(
                 sql,

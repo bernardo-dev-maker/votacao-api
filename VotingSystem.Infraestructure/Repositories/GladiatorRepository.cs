@@ -6,12 +6,23 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
 using VotingSystem.Application.DTOs;
 using VotingSystem.Application.Interfaces;
+using Microsoft.Extensions.Configuration;
+
 
 namespace VotingSystem.Infraestructure.Repositories;
 
 public class GladiatorRepository : IGladiatorRepository
 {
-    private const string ConnectionString = "Server=BERNARDO-BALANG;Database=LigaRompimento;Integrated Security=True;TrustServerCertificate=True;";
+    private readonly string _connectionString;
+
+    public GladiatorRepository(IConfiguration configuration)
+    {
+        _connectionString = configuration.GetConnectionString("DefaultConnection")
+
+            ?? throw new InvalidOperationException(
+                "A ConnectionString 'DefaultConnection' não foi configurada."
+            );
+    }
     public async Task<int> CreateAsync(CreateGladiatorDto dto)
     {
         const string sql = @"
@@ -19,7 +30,7 @@ public class GladiatorRepository : IGladiatorRepository
             VALUES (@EventId, @Name, @StageName, @PhotoUrl);
             SELECT CAST(SCOPE_IDENTITY() as int);";
 
-        using var connection = new SqlConnection(ConnectionString);
+        using var connection = new SqlConnection(_connectionString);
         return await connection.ExecuteScalarAsync<int>(sql, dto);
 
     }
@@ -38,7 +49,7 @@ public class GladiatorRepository : IGladiatorRepository
             FROM Gladiators WITH (NOLOCK);";
 
         // Gerenciamento eficiente de conexão: abre do pool e fecha ao finalizar
-        using var connection = new SqlConnection(ConnectionString);
+        using var connection = new SqlConnection(_connectionString);
 
         // O Dapper mapeia automaticamente as colunas da query para o DTO
         return await connection.QueryAsync<GladiatorResultDto>(sql);
@@ -60,7 +71,7 @@ public class GladiatorRepository : IGladiatorRepository
             WHERE EventId = @EventId;"; // <-- Filtro essencial para não carregar o banco todo
 
         // Gerenciamento eficiente de conexão: abre do pool e fecha ao finalizar
-        using var connection = new SqlConnection(ConnectionString);
+        using var connection = new SqlConnection(_connectionString);
 
         // Passamos o parâmetro anonymo { eventId } para o Dapper substituir com segurança
         return await connection.QueryAsync<GladiatorResultDto>(sql, new { eventId });
@@ -78,7 +89,7 @@ public class GladiatorRepository : IGladiatorRepository
                 PhotoUrl = @PhotoUrl
             WHERE Id = @Id;";
 
-        using var connection = new SqlConnection(ConnectionString);
+        using var connection = new SqlConnection(_connectionString);
 
         // ExecuteAsync retorna o número de linhas afetadas no banco de dados
         int rowsAffected = await connection.ExecuteAsync(sql, new
@@ -109,7 +120,7 @@ public class GladiatorRepository : IGladiatorRepository
         // ─── Passo 2: SQL de deleção ───
         const string deleteSql = "DELETE FROM Gladiators WHERE Id = @Id;";
 
-        using var connection = new SqlConnection(ConnectionString);
+        using var connection = new SqlConnection(_connectionString);
 
         // QueryFirstOrDefaultAsync<int?> retorna null se nenhum registro bater
         var status = await connection.QueryFirstOrDefaultAsync<string?>(checkSql, new { Id = id });
