@@ -242,7 +242,13 @@ if (app.Environment.IsDevelopment())
 
 app.UseHsts();
 
-app.UseHttpsRedirection();
+// Só redireciona HTTPS em desenvolvimento local.
+// Em produção (Railway), o SSL é terminado antes de chegar à API.
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseSerilogRequestLogging();
 
