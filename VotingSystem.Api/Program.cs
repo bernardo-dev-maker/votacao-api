@@ -70,6 +70,19 @@ builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IFinanceRepository, FinanceRepository>();
 builder.Services.AddScoped<IActivityRepository, ActivityRepository>();
+
+// ============================================================
+// CONSTRUÇÃO MANUAL DA STRING DE CONEXÃO (Para Railway)
+// ============================================================
+var connBuilder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder();
+connBuilder.DataSource = "interchange.proxy.rlwy.net,36595";
+connBuilder.InitialCatalog = "LigaRompimento";
+connBuilder.UserID = "sa";
+connBuilder.Password = "Ms7!6ouqw5d98uiccn410wrvr83"; // Senha exata
+connBuilder.Encrypt = false;
+connBuilder.TrustServerCertificate = true;
+string finalConnectionString = connBuilder.ConnectionString;
+
 builder.Services.AddTransient(provider =>
 {
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
