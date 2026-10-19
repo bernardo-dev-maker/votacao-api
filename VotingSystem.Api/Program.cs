@@ -16,6 +16,9 @@ using VotingSystem.Infraestructure.Security;
 using VotingSystem.Infraestructure.Services;
 
 
+// Força o .NET a usar o TLS do próprio sistema
+AppContext.SetSwitch("Switch.Microsoft.Data.SqlClient.UseSystemDefaultSecureProtocols", true);
+
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -228,6 +231,7 @@ builder.Services.AddRateLimiter(options =>
 
 
 var app = builder.Build();
+
 
 // 1. O middleware entra logo AQUI, no início do pipeline
 app.UseMiddleware<ExceptionHandlingMiddleware>();
