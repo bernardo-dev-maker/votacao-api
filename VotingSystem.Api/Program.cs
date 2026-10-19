@@ -20,7 +20,12 @@ using VotingSystem.Infraestructure.Services;
 AppContext.SetSwitch("Switch.Microsoft.Data.SqlClient.UseSystemDefaultSecureProtocols", true);
 
 
+var secret = Environment.GetEnvironmentVariable("JwtSettings__Secret");
+Console.WriteLine($"DEBUG: Secret lido = {(string.IsNullOrEmpty(secret) ? "VAZIO" : "OK")}");
+
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Configuration.AddEnvironmentVariables();
 
 // ============================================================
 // SERILOG — Logging estruturado (arquivo + console)
