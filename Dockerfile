@@ -5,7 +5,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /app
 
-COPY VotingSystem.sln ./
+COPY VotingSystem.slnx ./
 COPY VotingSystem.Api/VotingSystem.Api.csproj ./VotingSystem.Api/
 COPY VotingSystem.Application/VotingSystem.Application.csproj ./VotingSystem.Application/
 COPY VotingSystem.Domain/VotingSystem.Domain.csproj ./VotingSystem.Domain/
