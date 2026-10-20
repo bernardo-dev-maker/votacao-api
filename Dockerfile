@@ -26,4 +26,5 @@ WORKDIR /app
 COPY --from=build /out .
 
 ENV ASPNETCORE_URLS=http://0.0.0.0:8080
+ENV TZ=Africa/Luanda
 ENTRYPOINT ["dotnet", "VotingSystem.Api.dll"]
