@@ -58,12 +58,15 @@ namespace VotingSystem.Infraestructure.Repositories
         // Método que ajuda a filtrar as vendas diárias do caixa
         // Busca o resumo de um dia + comparação com ontem + distribuição por hora.
         // Retorna tudo em 1 round-trip (3 queries com Dapper QueryMultiple).
-        public async Task<DailyFinanceSummaryDto> GetDailySummaryAsync(DateTime date, Guid? operatorUserId = null)
+        public async Task<DailyFinanceSummaryDto> GetDailySummaryAsync(DateTime date, string timeZoneId, Guid? operatorUserId = null)
         {
             using IDbConnection db = new SqlConnection(_connectionString);
 
-            // Data de ontem (pra comparação)
-            var ontem = date.AddDays(-1);
+            // Converte a data local do utilizador para UTC, usando o fuso horário que veio do Frontend
+            var userTimeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+            var startOfDayUtc = TimeZoneInfo.ConvertTimeToUtc(date.Date, userTimeZone);
+            var endOfDayUtc = startOfDayUtc.AddDays(1);
+            var ontemStartUtc = startOfDayUtc.AddDays(-1);
 
             const string sql = @"
         -- ──────────────────────────────────────────
@@ -76,7 +79,7 @@ namespace VotingSystem.Infraestructure.Repositories
             ISNULL(SUM(Quantity), 0) AS TotalVotesIssued,
             ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
         FROM VotingTokens
-        WHERE CAST(CreatedAt AS DATE) = CAST(@Date AS DATE)
+        WHERE CreatedAt >= @StartOfDayUtc AND CreatedAt < @EndOfDayUtc
             AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId);
 
         -- ──────────────────────────────────────────
@@ -87,7 +90,7 @@ namespace VotingSystem.Infraestructure.Repositories
             ISNULL(SUM(Quantity), 0) AS TotalVotesIssued,
             ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
         FROM VotingTokens
-        WHERE CAST(CreatedAt AS DATE) = CAST(@Yesterday AS DATE)
+        WHERE CreatedAt >= @OntemStartUtc AND CreatedAt < @StartOfDayUtc
             AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId);
 
         -- ──────────────────────────────────────────
@@ -100,7 +103,7 @@ namespace VotingSystem.Infraestructure.Repositories
             ISNULL(SUM(Quantity), 0) AS TotalVotes,
             ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
         FROM VotingTokens
-        WHERE CAST(CreatedAt AS DATE) = CAST(@Date AS DATE)
+        WHERE CreatedAt >= @StartOfDayUtc AND CreatedAt < @EndOfDayUtc
             AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId)
         GROUP BY DATEPART(HOUR, CreatedAt)
         ORDER BY Hour;
@@ -109,7 +112,9 @@ namespace VotingSystem.Infraestructure.Repositories
             using var multi = await db.QueryMultipleAsync(sql, new
             {
                 Date = date,
-                Yesterday = ontem,
+                StartOfDayUtc = startOfDayUtc,
+                EndOfDayUtc = endOfDayUtc,
+                OntemStartUtc = ontemStartUtc,
                 OperatorUserId = operatorUserId
             });
 

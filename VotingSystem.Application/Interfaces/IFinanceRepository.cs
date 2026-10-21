@@ -12,7 +12,7 @@ namespace VotingSystem.Application.Interfaces
         Task<bool> UpdatePricingAsync(decimal newPrice, Guid updatedByUserId);
 
         // ─── Resumos diários e relatórios (mantidos) ───
-        Task<DailyFinanceSummaryDto> GetDailySummaryAsync(DateTime date, Guid? operatorUserId = null);
+        Task<DailyFinanceSummaryDto> GetDailySummaryAsync(DateTime date, string timeZoneId, Guid? operatorUserId = null);
         Task<FinanceReportDto> GetReportAsync(
             DateTime start,
             DateTime end,
