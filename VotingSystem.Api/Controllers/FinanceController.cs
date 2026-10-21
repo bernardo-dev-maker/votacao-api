@@ -91,7 +91,8 @@ namespace VotingSystem.Api.Controllers
             DateTime filterDate = date ?? DateTime.Now.Date;
 
             // Buasca o relatório filtrado no banco de dados
-            var summary = await _financeRepository.GetDailySummaryAsync(filterDate, operatorUserId);
+            var timeZoneId = Request.Query["timeZoneId"].FirstOrDefault() ?? "UTC";
+            var summary = await _financeRepository.GetDailySummaryAsync(filterDate, timeZoneId, operatorUserId);
 
             // Se por alguma regra de negócio o resumo vier nulo
             if (summary == null)
