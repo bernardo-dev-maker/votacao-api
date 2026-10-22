@@ -58,56 +58,78 @@ namespace VotingSystem.Infraestructure.Repositories
         // Método que ajuda a filtrar as vendas diárias do caixa
         // Busca o resumo de um dia + comparação com ontem + distribuição por hora.
         // Retorna tudo em 1 round-trip (3 queries com Dapper QueryMultiple).
+
         public async Task<DailyFinanceSummaryDto> GetDailySummaryAsync(DateTime date, string timeZoneId, Guid? operatorUserId = null)
         {
             using IDbConnection db = new SqlConnection(_connectionString);
 
-            // Converte a data local do utilizador para UTC, usando o fuso horário que veio do Frontend
-            var userTimeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            var startOfDayUtc = TimeZoneInfo.ConvertTimeToUtc(date.Date, userTimeZone);
+            // 🛡️ BLINDAGEM DO FUSO HORÁRIO: Garante que não quebra no Linux (Railway)
+            TimeZoneInfo userTimeZone;
+            try
+            {
+                userTimeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+            }
+            catch (Exception)
+            {
+                try
+                {
+                    // Fallback inteligente caso o id venha customizado ou com pequenas variações
+                    string mappedZone = timeZoneId.Contains("Luanda", StringComparison.OrdinalIgnoreCase) ? "Africa/Luanda" : "UTC";
+                    userTimeZone = TimeZoneInfo.FindSystemTimeZoneById(mappedZone);
+                }
+                catch
+                {
+                    userTimeZone = TimeZoneInfo.Utc;
+                }
+            }
+
+            // Converte a data local do utilizador para o range UTC exato no banco de dados
+            DateTime localDateTime = DateTime.SpecifyKind(date.Date, DateTimeKind.Unspecified);
+            DateTimeOffset userLocalStart = new DateTimeOffset(localDateTime, userTimeZone.GetUtcOffset(localDateTime));
+
+            var startOfDayUtc = userLocalStart.UtcDateTime;
             var endOfDayUtc = startOfDayUtc.AddDays(1);
             var ontemStartUtc = startOfDayUtc.AddDays(-1);
 
             const string sql = @"
-        -- ──────────────────────────────────────────
-        -- Q1: Resumo de HOJE (mesma query do original)
-        -- ──────────────────────────────────────────
-        SELECT
-            @Date AS Date,
-            @OperatorUserId AS OperatorUserId,
-            COUNT(Id) AS TotalTokensIssued,
-            ISNULL(SUM(Quantity), 0) AS TotalVotesIssued,
-            ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
-        FROM VotingTokens
-        WHERE CreatedAt >= @StartOfDayUtc AND CreatedAt < @EndOfDayUtc
-            AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId);
+            -- ──────────────────────────────────────────
+            -- Q1: Resumo de HOJE
+            -- ──────────────────────────────────────────
+            SELECT
+                @Date AS Date,
+                @OperatorUserId AS OperatorUserId,
+                COUNT(Id) AS TotalTokensIssued,
+                ISNULL(SUM(Quantity), 0) AS TotalVotesIssued,
+                ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
+            FROM VotingTokens
+            WHERE CreatedAt >= @StartOfDayUtc AND CreatedAt < @EndOfDayUtc
+                AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId);
 
-        -- ──────────────────────────────────────────
-        -- Q2: Resumo de ONTEM (pra calcular delta)
-        -- ──────────────────────────────────────────
-        SELECT
-            COUNT(Id) AS TotalTokensIssued,
-            ISNULL(SUM(Quantity), 0) AS TotalVotesIssued,
-            ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
-        FROM VotingTokens
-        WHERE CreatedAt >= @OntemStartUtc AND CreatedAt < @StartOfDayUtc
-            AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId);
+            -- ──────────────────────────────────────────
+            -- Q2: Resumo de ONTEM (pra calcular delta)
+            -- ──────────────────────────────────────────
+            SELECT
+                COUNT(Id) AS TotalTokensIssued,
+                ISNULL(SUM(Quantity), 0) AS TotalVotesIssued,
+                ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
+            FROM VotingTokens
+            WHERE CreatedAt >= @OntemStartUtc AND CreatedAt < @StartOfDayUtc
+                AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId);
 
-        -- ──────────────────────────────────────────
-        -- Q3: Distribuição POR HORA de hoje (pro gráfico)
-        -- Só retorna as horas que tiveram atividade
-        -- ──────────────────────────────────────────
-        SELECT
-            DATEPART(HOUR, CreatedAt) AS Hour,
-            COUNT(Id) AS TotalTokens,
-            ISNULL(SUM(Quantity), 0) AS TotalVotes,
-            ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
-        FROM VotingTokens
-        WHERE CreatedAt >= @StartOfDayUtc AND CreatedAt < @EndOfDayUtc
-            AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId)
-        GROUP BY DATEPART(HOUR, CreatedAt)
-        ORDER BY Hour;
-    ";
+            -- ──────────────────────────────────────────
+            -- Q3: Distribuição POR HORA de hoje
+            -- ──────────────────────────────────────────
+            SELECT
+                DATEPART(HOUR, CreatedAt) AS Hour,
+                COUNT(Id) AS TotalTokens,
+                ISNULL(SUM(Quantity), 0) AS TotalVotes,
+                ISNULL(SUM(TotalPrice), 0) AS TotalRevenue
+            FROM VotingTokens
+            WHERE CreatedAt >= @StartOfDayUtc AND CreatedAt < @EndOfDayUtc
+                AND (@OperatorUserId IS NULL OR CreatedByUserId = @OperatorUserId)
+            GROUP BY DATEPART(HOUR, CreatedAt)
+            ORDER BY Hour;
+        ";
 
             using var multi = await db.QueryMultipleAsync(sql, new
             {
@@ -147,6 +169,7 @@ namespace VotingSystem.Infraestructure.Repositories
 
             return hoje;
         }
+
 
         // Helper: calcula % de variação entre dois valores
         // Retorna 100 se o anterior era 0 e o atual subiu

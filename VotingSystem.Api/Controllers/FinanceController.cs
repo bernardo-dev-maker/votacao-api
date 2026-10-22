@@ -112,17 +112,26 @@ namespace VotingSystem.Api.Controllers
         ///   - userId=guid                  (só 1 caixa)
         ///   - eventId=guid                 (só 1 evento)
         /// Se nenhum período vier, assume o mês atual.
-      
         [HttpGet("report")]
         [Authorize(Roles = "Admin, Plataforma")]
         public async Task<IActionResult> GetReport(
-            [FromQuery] string? period,
-            [FromQuery] DateTime? date,
-            [FromQuery] DateTime? start,
-            [FromQuery] DateTime? end,
-            [FromQuery] Guid? userId,
-            [FromQuery] Guid? eventId)
+      [FromQuery] string? period,
+      [FromQuery] DateTime? date,
+      [FromQuery] DateTime? start,
+      [FromQuery] DateTime? end,
+      [FromQuery] Guid? userId,
+      [FromQuery] Guid? eventId)
         {
+            // ➕ ADIÇÃO 1: Captura o fuso horário enviado pelo Front-end (ou assume UTC se vier vazio)
+            var timeZoneId = Request.Query["timeZoneId"].FirstOrDefault() ?? "UTC";
+
+            // ➕ ADIÇÃO 2: Converte o fuso da máquina do operador para sabermos o "hoje" real dele
+            TimeZoneInfo userTimeZone;
+            try { userTimeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId); }
+            catch { userTimeZone = TimeZoneInfo.Utc; }
+
+            var hojeNoFusoDoCliente = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, userTimeZone).Date;
+
             DateTime rangeStart;
             DateTime rangeEnd;
 
@@ -141,7 +150,8 @@ namespace VotingSystem.Api.Controllers
             // Prioridade 3: atalho por period
             else if (!string.IsNullOrWhiteSpace(period))
             {
-                var hoje = DateTime.Now.Date;
+                // 🔄 ALTERAÇÃO: Usa o "hoje" do cliente em vez do DateTime.Now do servidor
+                var hoje = hojeNoFusoDoCliente;
                 switch (period.ToLower())
                 {
                     case "day":
@@ -169,7 +179,8 @@ namespace VotingSystem.Api.Controllers
             // Prioridade 4: sem nada → mês atual
             else
             {
-                var hoje = DateTime.Now.Date;
+                // 🔄 ALTERAÇÃO: Usa o "hoje" do cliente em vez do DateTime.Now do servidor
+                var hoje = hojeNoFusoDoCliente;
                 rangeStart = new DateTime(hoje.Year, hoje.Month, 1);
                 rangeEnd = rangeStart.AddMonths(1).AddDays(-1);
             }
@@ -192,7 +203,7 @@ namespace VotingSystem.Api.Controllers
         /// Atualiza a % da comissão da plataforma.
         /// Restrito ao role "Plataforma" (dono do sistema).
         /// A liga (Admin) NÃO pode alterar.
-        
+
         [HttpPut("commission")]
         [Authorize(Roles = "Plataforma")]
         public async Task<IActionResult> UpdateCommission([FromBody] UpdateCommissionRequestDto request)
