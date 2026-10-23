@@ -24,9 +24,12 @@ public class CaixaLimitController : ControllerBase
     [Authorize(Roles = "Admin, Plataforma")]
     public async Task<IActionResult> SetLimit([FromBody] SetCaixaLimitRequest request)
     {
+        // Blindado para usar a data local correta
+        var dataHojeLocal = DateTime.UtcNow.AddHours(1);
+
         await _limitRepository.UpsertLimitAsync(
             request.UserId,
-            System.DateTime.Now,
+            dataHojeLocal,
             request.MaxVotesAllowed,
             request.AdminUserId
         );
@@ -47,7 +50,7 @@ public class CaixaLimitController : ControllerBase
         }
 
         // 2. Calcula o dia atual (hora local do servidor)
-        var hoje = System.DateTime.Now.Date;
+        var hoje = DateTime.UtcNow.AddHours(1).Date;
 
         // 3. Busca o limite do dia (pode ser null se o admin não definiu)
         var limiteHoje = await _limitRepository.GetMaxVotesAllowedAsync(userId, hoje) ?? 0;
@@ -78,7 +81,7 @@ public class CaixaLimitController : ControllerBase
     public async Task<IActionResult> GetAllLimits([FromQuery] DateTime? date)
     {
         // Se não veio data, usa hoje (hora local do servidor)
-        var dia = date?.Date ?? System.DateTime.Now.Date;
+        var dia = date?.Date ?? DateTime.UtcNow.AddHours(1).Date;
 
         var limites = await _limitRepository.GetAllLimitsAsync(dia);
         return Ok(limites);
