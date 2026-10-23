@@ -1,10 +1,10 @@
-﻿using System.Threading.Tasks;
+﻿using System;
+using System.Security.Claims;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using VotingSystem.Api.DTOs;
 using VotingSystem.Infraestructure.Repositories;
-using System.Security.Claims;
-
 
 namespace VotingSystem.Api.Controllers;
 
@@ -20,16 +20,45 @@ public class CaixaLimitController : ControllerBase
         _limitRepository = limitRepository;
     }
 
+    /// <summary>
+    /// Helper privado que resolve a data "Hoje" no fuso horário operacional exato (igual ao FinanceController)
+    /// </summary>
+    private DateTime ObterHojeNoFusoLocal(string? timeZoneIdHeader = null)
+    {
+        var timeZoneId = timeZoneIdHeader
+                         ?? Request.Query["timeZoneId"].FirstOrDefault()
+                         ?? "Africa/Luanda"; // Fuso padrão da operação comercial
+
+        TimeZoneInfo userTimeZone;
+        try
+        {
+            userTimeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+        }
+        catch
+        {
+            try
+            {
+                string mappedZone = timeZoneId.Contains("Luanda", StringComparison.OrdinalIgnoreCase) ? "Africa/Luanda" : "UTC";
+                userTimeZone = TimeZoneInfo.FindSystemTimeZoneById(mappedZone);
+            }
+            catch
+            {
+                userTimeZone = TimeZoneInfo.Utc;
+            }
+        }
+
+        return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, userTimeZone).Date;
+    }
+
     [HttpPost("DefinirLimite")]
     [Authorize(Roles = "Admin, Plataforma")]
     public async Task<IActionResult> SetLimit([FromBody] SetCaixaLimitRequest request)
     {
-        // Blindado para usar a data local correta
-        var dataHojeLocal = DateTime.UtcNow.AddHours(1);
+        var hoje = ObterHojeNoFusoLocal();
 
         await _limitRepository.UpsertLimitAsync(
             request.UserId,
-            dataHojeLocal,
+            hoje,
             request.MaxVotesAllowed,
             request.AdminUserId
         );
@@ -39,7 +68,7 @@ public class CaixaLimitController : ControllerBase
 
     [HttpGet("meu-saldo")]
     [Authorize(Roles = "Admin, Plataforma, Caixa")]
-    public async Task<IActionResult> GetMeuSaldo()
+    public async Task<IActionResult> GetMeuSaldo([FromQuery] string? timeZoneId)
     {
         // 1. Pega o userId do token JWT (nameid)
         var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -49,8 +78,8 @@ public class CaixaLimitController : ControllerBase
             return Unauthorized(new { message = "Token inválido ou sem identidade de usuário." });
         }
 
-        // 2. Calcula o dia atual (hora local do servidor)
-        var hoje = DateTime.UtcNow.AddHours(1).Date;
+        // 2. Calcula o "hoje" real no fuso local da operação (exatamente igual ao Admin)
+        var hoje = ObterHojeNoFusoLocal(timeZoneId);
 
         // 3. Busca o limite do dia (pode ser null se o admin não definiu)
         var limiteHoje = await _limitRepository.GetMaxVotesAllowedAsync(userId, hoje) ?? 0;
@@ -72,19 +101,15 @@ public class CaixaLimitController : ControllerBase
         });
     }
 
-
     // GET: api/controller/limites - Lista os limites de todos os caixas ativos
-    // Exemplo: GET /api/controller/limites                   → hoje
-    // Exemplo: GET /api/controller/limites?date=2026-10-03   → dia específico
     [HttpGet("limites")]
     [Authorize(Roles = "Admin, Plataforma")]
-    public async Task<IActionResult> GetAllLimits([FromQuery] DateTime? date)
+    public async Task<IActionResult> GetAllLimits([FromQuery] DateTime? date, [FromQuery] string? timeZoneId)
     {
-        // Se não veio data, usa hoje (hora local do servidor)
-        var dia = date?.Date ?? DateTime.UtcNow.AddHours(1).Date;
+        // Se não veio data, usa o "hoje" no fuso local
+        var dia = date?.Date ?? ObterHojeNoFusoLocal(timeZoneId);
 
         var limites = await _limitRepository.GetAllLimitsAsync(dia);
         return Ok(limites);
     }
-
 }
