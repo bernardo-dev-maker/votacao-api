@@ -492,8 +492,12 @@ namespace VotingSystem.Infraestructure.Repositories
                 "SELECT MAX(UltimaDataPaga) FROM CommissionSettings;");
 
             // Se nunca pagou → hoje. Senão → dia seguinte ao último corte.
-            var dataAtualLocal = DateTime.UtcNow.AddHours(1);
-            var dataInicio = ultimaDataPaga?.Date.AddDays(1) ?? dataAtualLocal.Date;
+            var dataHojeLocal = DateTime.UtcNow.AddHours(1);
+            // Se existe UltimaDataPaga, o ciclo começa no dia seguinte a ela.
+            // Se não existe, começa hoje.
+            var dataInicio = ultimaDataPaga.HasValue
+                ? ultimaDataPaga.Value.Date.AddDays(1)
+                : dataHojeLocal;
 
             var percentualAtual = await db.ExecuteScalarAsync<decimal?>(@"
                  SELECT TOP 1 ISNULL(PercentualCicloAtual, Percentual)
@@ -517,7 +521,7 @@ namespace VotingSystem.Infraestructure.Repositories
             return new CicloAtualDto
             {
                 DataInicio = dataInicio,
-                DataFim = dataAtualLocal,
+                DataFim = dataHojeLocal,
                 TotalVendido = totalVendido,
                 TotalTokens = totalTokens,
                 TotalVotos = totalVotos,
