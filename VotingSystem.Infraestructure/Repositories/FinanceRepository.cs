@@ -492,7 +492,8 @@ namespace VotingSystem.Infraestructure.Repositories
                 "SELECT MAX(UltimaDataPaga) FROM CommissionSettings;");
 
             // Se nunca pagou → hoje. Senão → dia seguinte ao último corte.
-            var dataInicio = ultimaDataPaga?.Date.AddDays(1) ?? DateTime.Now.Date;
+            var dataAtualLocal = DateTime.UtcNow.AddHours(1);
+            var dataInicio = ultimaDataPaga?.Date.AddDays(1) ?? dataAtualLocal.Date;
 
             var percentualAtual = await db.ExecuteScalarAsync<decimal?>(@"
                  SELECT TOP 1 ISNULL(PercentualCicloAtual, Percentual)
@@ -516,7 +517,7 @@ namespace VotingSystem.Infraestructure.Repositories
             return new CicloAtualDto
             {
                 DataInicio = dataInicio,
-                DataFim = DateTime.Now,
+                DataFim = dataAtualLocal,
                 TotalVendido = totalVendido,
                 TotalTokens = totalTokens,
                 TotalVotos = totalVotos,
@@ -533,7 +534,9 @@ namespace VotingSystem.Infraestructure.Repositories
             var ultimaDataPaga = await db.ExecuteScalarAsync<DateTime?>(
                 "SELECT TOP 1 UltimaDataPaga FROM CommissionSettings ORDER BY Id DESC;");
 
-            var dataInicio = ultimaDataPaga?.Date.AddDays(1) ?? DateTime.Now.Date;
+            // Garante a data civil correta ignorando o desfasamento UTC do servidor
+            var dataHojeLocal = DateTime.UtcNow.AddHours(1);
+            var dataInicio = ultimaDataPaga?.Date.AddDays(1) ?? dataHojeLocal.Date;
 
             var percentualAtual = await db.ExecuteScalarAsync<decimal?>(
                 "SELECT TOP 1 Percentual FROM CommissionSettings ORDER BY Id DESC;")
@@ -603,7 +606,8 @@ namespace VotingSystem.Infraestructure.Repositories
             var ultimaDataPaga = await db.ExecuteScalarAsync<DateTime?>(
                 "SELECT MAX(UltimaDataPaga) FROM CommissionSettings;");
 
-            var dataInicio = ultimaDataPaga?.Date.AddDays(1) ?? DateTime.Now.Date;
+            var dataHojeLocal = DateTime.UtcNow.AddHours(1);
+            var dataInicio = ultimaDataPaga?.Date.AddDays(1) ?? dataHojeLocal.Date;
 
             if (dataInicio > dataCorteDate)
             {
@@ -700,7 +704,7 @@ namespace VotingSystem.Infraestructure.Repositories
                 TotalVendido = totalVendido,
                 Percentual = percentualCiclo,
                 ValorComissao = valorComissao,
-                PaidAt = DateTime.Now
+                PaidAt = dataHojeLocal
             };
         }
 
