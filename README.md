@@ -2,14 +2,14 @@
 
 API .NET responsável por toda a lógica do sistema de votação dos **Reis do Rompimento Primeira Liga (RRPL)**.
 
-## 🎯 Sobre
+## Sobre
 
 Backend central que atende as 3 aplicações do sistema:
 - **Eleitor** — vota nos gladiadores usando tokens
 - **Caixa** — vende tokens com votos
 - **Admin** — gerencia eventos, gladiadores, caixas e limites
 
-## 🛠️ Tecnologias
+## Tecnologias
 
 - .NET 10
 - C#
@@ -18,11 +18,11 @@ Backend central que atende as 3 aplicações do sistema:
 - JWT (autenticação)
 - Swagger (documentação)
 
-## 🏗️ Arquitetura
+##  Arquitetura
 
 O projeto segue uma arquitetura em camadas:
 
-## 📋 Funcionalidades
+##  Funcionalidades
 
 ### Autenticação
 - Login com JWT
@@ -53,7 +53,7 @@ O projeto segue uma arquitetura em camadas:
 - Resumo diário por caixa
 - Controle de limite diário
 
-## 🚀 Como rodar
+## Como rodar
 
 ### Pré-requisitos
 - .NET 10 SDK
@@ -79,12 +79,12 @@ O projeto segue uma arquitetura em camadas:
 
 
 
-📌 Projetos relacionados
+ Projetos relacionados
 eleitor-votacao — frontend do eleitor
 
 caixa-votacao — frontend do caixa
 
-🔒 Segurança
+ Segurança
 Autenticação via JWT Bearer
 
 Senhas armazenadas com hash
